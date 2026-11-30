@@ -52,6 +52,31 @@ def test_regen_script_versions_file_documents_pins():
     assert "docling-serve=" in text
 
 
+def test_versions_file_matches_installed_docling_slim_and_core():
+    """A slim or core bump without a golden regen fails here, by name.
+
+    2026-11-30: slim 2.152.0 -> 2.155.0 changed the fixture document (734 ->
+    738 texts) while VERSIONS.txt still said 2.152.0.
+    """
+    import importlib.metadata as md
+
+    versions = GOLDEN_DIR / "VERSIONS.txt"
+    if not versions.is_file():
+        pytest.skip(
+            "goldens not generated yet; run scripts/regen_grpc_parity_goldens.py"
+        )
+    pins = dict(
+        line.split("=", 1)
+        for line in versions.read_text(encoding="utf-8").splitlines()
+        if "=" in line
+    )
+    for package in ("docling-slim", "docling-core"):
+        assert pins.get(package) == md.version(package), (
+            f"{package} is {md.version(package)} but the goldens were generated "
+            f"with {pins.get(package)}; run scripts/regen_grpc_parity_goldens.py"
+        )
+
+
 @pytest.mark.skipif(not PDF.is_file(), reason="fixture PDF absent")
 def test_pdf_fixture_matches_checked_in_docling_document_golden():
     pb_path = GOLDEN_DIR / f"{PDF.stem}.pb"

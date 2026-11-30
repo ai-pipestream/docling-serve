@@ -246,6 +246,15 @@ body {
     ref: "#/texts/447"
   }
   children {
+    ref: "#/texts/448"
+  }
+  children {
+    ref: "#/texts/449"
+  }
+  children {
+    ref: "#/texts/450"
+  }
+  children {
     ref: "#/pictures/4"
   }
   children {
@@ -268,6 +277,18 @@ body {
   }
   children {
     ref: "#/texts/733"
+  }
+  children {
+    ref: "#/texts/734"
+  }
+  children {
+    ref: "#/texts/735"
+  }
+  children {
+    ref: "#/texts/736"
+  }
+  children {
+    ref: "#/texts/737"
   }
   content_layer: CONTENT_LAYER_BODY
   name: "_root_"
@@ -549,11 +570,11 @@ texts {
           coord_origin: COORD_ORIGIN_BOTTOMLEFT
         }
         charspan {
-          end: 430
+          end: 431
         }
       }
-      orig: "This technical report introduces Docling, an easy to use, self-contained, MITlicensed open-source package for PDF document conversion. It is powered by state-of-the-art specialized AI models for layout analysis (DocLayNet) and table structure recognition (TableFormer), and runs efficiently on commodity hardware in a small resource budget. The code interface allows for easy extensibility and addition of new features and models."
-      text: "This technical report introduces Docling, an easy to use, self-contained, MITlicensed open-source package for PDF document conversion. It is powered by state-of-the-art specialized AI models for layout analysis (DocLayNet) and table structure recognition (TableFormer), and runs efficiently on commodity hardware in a small resource budget. The code interface allows for easy extensibility and addition of new features and models."
+      orig: "This technical report introduces Docling, an easy to use, self-contained, MIT-licensed open-source package for PDF document conversion. It is powered by state-of-the-art specialized AI models for layout analysis (DocLayNet) and table structure recognition (TableFormer), and runs efficiently on commodity hardware in a small resource budget. The code interface allows for easy extensibility and addition of new features and models."
+      text: "This technical report introduces Docling, an easy to use, self-contained, MIT-licensed open-source package for PDF document conversion. It is powered by state-of-the-art specialized AI models for layout analysis (DocLayNet) and table structure recognition (TableFormer), and runs efficiently on commodity hardware in a small resource budget. The code interface allows for easy extensibility and addition of new features and models."
     }
   }
 }
@@ -12578,6 +12599,87 @@ texts {
     base {
       self_ref: "#/texts/448"
       parent {
+        ref: "#/body"
+      }
+      content_layer: CONTENT_LAYER_BODY
+      label: DOC_ITEM_LABEL_TEXT
+      prov {
+        page_no: 9
+        bbox {
+          l: 88.67599474002452
+          t: 598.9852484028231
+          r: 346.25412609117785
+          b: 593.6693560321321
+          coord_origin: COORD_ORIGIN_BOTTOMLEFT
+        }
+        charspan {
+          end: 130
+        }
+      }
+      orig: "KDD \'22, August 14-18, 2022, Washington, DC, USA Birgit Pfitzmann, Christoph Auer, Michele Dolfi, Ahmed S. Nassar, and Peter Staar"
+      text: "KDD \'22, August 14-18, 2022, Washington, DC, USA Birgit Pfitzmann, Christoph Auer, Michele Dolfi, Ahmed S. Nassar, and Peter Staar"
+    }
+  }
+}
+texts {
+  text {
+    base {
+      self_ref: "#/texts/449"
+      parent {
+        ref: "#/body"
+      }
+      content_layer: CONTENT_LAYER_BODY
+      label: DOC_ITEM_LABEL_TEXT
+      prov {
+        page_no: 9
+        bbox {
+          l: 88.5248401077867
+          t: 586.8209508368263
+          r: 346.4005908445562
+          b: 580.6763103876729
+          coord_origin: COORD_ORIGIN_BOTTOMLEFT
+        }
+        charspan {
+          end: 123
+        }
+      }
+      orig: "Table 1: DocLayNet dataset overview. Along with the frequency of each class label, we present the relative occurrence (as %"
+      text: "Table 1: DocLayNet dataset overview. Along with the frequency of each class label, we present the relative occurrence (as %"
+    }
+  }
+}
+texts {
+  text {
+    base {
+      self_ref: "#/texts/450"
+      parent {
+        ref: "#/body"
+      }
+      content_layer: CONTENT_LAYER_BODY
+      label: DOC_ITEM_LABEL_TEXT
+      prov {
+        page_no: 9
+        bbox {
+          l: 88.67599474002452
+          t: 581.2247050909702
+          r: 346.2541260911779
+          b: 575.0800646418168
+          coord_origin: COORD_ORIGIN_BOTTOMLEFT
+        }
+        charspan {
+          end: 124
+        }
+      }
+      orig: "of row \"Total\") in the train, test and validation sets. The inter-annotator agreement is computed as the mAP@0.5-0.95 metric"
+      text: "of row \"Total\") in the train, test and validation sets. The inter-annotator agreement is computed as the mAP@0.5-0.95 metric"
+    }
+  }
+}
+texts {
+  text {
+    base {
+      self_ref: "#/texts/451"
+      parent {
         ref: "#/pictures/4"
       }
       content_layer: CONTENT_LAYER_BODY
@@ -12603,7 +12705,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/449"
+      self_ref: "#/texts/452"
       parent {
         ref: "#/pictures/4"
       }
@@ -12630,7 +12732,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/450"
+      self_ref: "#/texts/453"
       parent {
         ref: "#/pictures/4"
       }
@@ -12657,7 +12759,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/451"
+      self_ref: "#/texts/454"
       parent {
         ref: "#/pictures/4"
       }
@@ -12684,7 +12786,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/452"
+      self_ref: "#/texts/455"
       parent {
         ref: "#/pictures/4"
       }
@@ -12711,7 +12813,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/453"
+      self_ref: "#/texts/456"
       parent {
         ref: "#/pictures/4"
       }
@@ -12738,7 +12840,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/454"
+      self_ref: "#/texts/457"
       parent {
         ref: "#/pictures/4"
       }
@@ -12765,7 +12867,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/455"
+      self_ref: "#/texts/458"
       parent {
         ref: "#/pictures/4"
       }
@@ -12792,7 +12894,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/456"
+      self_ref: "#/texts/459"
       parent {
         ref: "#/pictures/4"
       }
@@ -12819,7 +12921,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/457"
+      self_ref: "#/texts/460"
       parent {
         ref: "#/pictures/4"
       }
@@ -12846,7 +12948,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/458"
+      self_ref: "#/texts/461"
       parent {
         ref: "#/pictures/4"
       }
@@ -12873,7 +12975,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/459"
+      self_ref: "#/texts/462"
       parent {
         ref: "#/pictures/4"
       }
@@ -12900,7 +13002,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/460"
+      self_ref: "#/texts/463"
       parent {
         ref: "#/pictures/4"
       }
@@ -12927,7 +13029,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/461"
+      self_ref: "#/texts/464"
       parent {
         ref: "#/pictures/4"
       }
@@ -12954,7 +13056,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/462"
+      self_ref: "#/texts/465"
       parent {
         ref: "#/pictures/4"
       }
@@ -12981,7 +13083,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/463"
+      self_ref: "#/texts/466"
       parent {
         ref: "#/pictures/4"
       }
@@ -13008,7 +13110,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/464"
+      self_ref: "#/texts/467"
       parent {
         ref: "#/pictures/4"
       }
@@ -13035,7 +13137,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/465"
+      self_ref: "#/texts/468"
       parent {
         ref: "#/pictures/4"
       }
@@ -13062,7 +13164,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/466"
+      self_ref: "#/texts/469"
       parent {
         ref: "#/pictures/4"
       }
@@ -13089,7 +13191,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/467"
+      self_ref: "#/texts/470"
       parent {
         ref: "#/pictures/4"
       }
@@ -13116,7 +13218,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/468"
+      self_ref: "#/texts/471"
       parent {
         ref: "#/pictures/4"
       }
@@ -13143,7 +13245,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/469"
+      self_ref: "#/texts/472"
       parent {
         ref: "#/pictures/4"
       }
@@ -13170,7 +13272,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/470"
+      self_ref: "#/texts/473"
       parent {
         ref: "#/pictures/4"
       }
@@ -13197,7 +13299,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/471"
+      self_ref: "#/texts/474"
       parent {
         ref: "#/pictures/4"
       }
@@ -13224,7 +13326,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/472"
+      self_ref: "#/texts/475"
       parent {
         ref: "#/pictures/4"
       }
@@ -13251,7 +13353,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/473"
+      self_ref: "#/texts/476"
       parent {
         ref: "#/pictures/4"
       }
@@ -13278,7 +13380,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/474"
+      self_ref: "#/texts/477"
       parent {
         ref: "#/pictures/4"
       }
@@ -13305,7 +13407,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/475"
+      self_ref: "#/texts/478"
       parent {
         ref: "#/pictures/4"
       }
@@ -13332,7 +13434,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/476"
+      self_ref: "#/texts/479"
       parent {
         ref: "#/pictures/4"
       }
@@ -13359,7 +13461,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/477"
+      self_ref: "#/texts/480"
       parent {
         ref: "#/pictures/4"
       }
@@ -13386,7 +13488,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/478"
+      self_ref: "#/texts/481"
       parent {
         ref: "#/pictures/4"
       }
@@ -13413,7 +13515,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/479"
+      self_ref: "#/texts/482"
       parent {
         ref: "#/pictures/4"
       }
@@ -13440,7 +13542,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/480"
+      self_ref: "#/texts/483"
       parent {
         ref: "#/pictures/4"
       }
@@ -13467,7 +13569,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/481"
+      self_ref: "#/texts/484"
       parent {
         ref: "#/pictures/4"
       }
@@ -13494,7 +13596,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/482"
+      self_ref: "#/texts/485"
       parent {
         ref: "#/pictures/4"
       }
@@ -13521,7 +13623,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/483"
+      self_ref: "#/texts/486"
       parent {
         ref: "#/pictures/4"
       }
@@ -13548,7 +13650,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/484"
+      self_ref: "#/texts/487"
       parent {
         ref: "#/pictures/4"
       }
@@ -13575,7 +13677,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/485"
+      self_ref: "#/texts/488"
       parent {
         ref: "#/pictures/4"
       }
@@ -13602,7 +13704,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/486"
+      self_ref: "#/texts/489"
       parent {
         ref: "#/pictures/4"
       }
@@ -13629,7 +13731,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/487"
+      self_ref: "#/texts/490"
       parent {
         ref: "#/pictures/4"
       }
@@ -13656,7 +13758,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/488"
+      self_ref: "#/texts/491"
       parent {
         ref: "#/pictures/4"
       }
@@ -13683,7 +13785,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/489"
+      self_ref: "#/texts/492"
       parent {
         ref: "#/pictures/4"
       }
@@ -13710,7 +13812,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/490"
+      self_ref: "#/texts/493"
       parent {
         ref: "#/pictures/4"
       }
@@ -13737,7 +13839,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/491"
+      self_ref: "#/texts/494"
       parent {
         ref: "#/pictures/4"
       }
@@ -13764,7 +13866,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/492"
+      self_ref: "#/texts/495"
       parent {
         ref: "#/pictures/4"
       }
@@ -13791,7 +13893,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/493"
+      self_ref: "#/texts/496"
       parent {
         ref: "#/pictures/4"
       }
@@ -13818,7 +13920,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/494"
+      self_ref: "#/texts/497"
       parent {
         ref: "#/pictures/4"
       }
@@ -13845,7 +13947,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/495"
+      self_ref: "#/texts/498"
       parent {
         ref: "#/pictures/4"
       }
@@ -13872,7 +13974,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/496"
+      self_ref: "#/texts/499"
       parent {
         ref: "#/pictures/4"
       }
@@ -13899,7 +14001,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/497"
+      self_ref: "#/texts/500"
       parent {
         ref: "#/pictures/4"
       }
@@ -13926,7 +14028,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/498"
+      self_ref: "#/texts/501"
       parent {
         ref: "#/pictures/4"
       }
@@ -13953,7 +14055,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/499"
+      self_ref: "#/texts/502"
       parent {
         ref: "#/pictures/4"
       }
@@ -13980,7 +14082,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/500"
+      self_ref: "#/texts/503"
       parent {
         ref: "#/pictures/4"
       }
@@ -14007,7 +14109,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/501"
+      self_ref: "#/texts/504"
       parent {
         ref: "#/pictures/4"
       }
@@ -14034,7 +14136,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/502"
+      self_ref: "#/texts/505"
       parent {
         ref: "#/pictures/4"
       }
@@ -14061,7 +14163,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/503"
+      self_ref: "#/texts/506"
       parent {
         ref: "#/pictures/4"
       }
@@ -14088,7 +14190,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/504"
+      self_ref: "#/texts/507"
       parent {
         ref: "#/pictures/4"
       }
@@ -14115,7 +14217,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/505"
+      self_ref: "#/texts/508"
       parent {
         ref: "#/pictures/4"
       }
@@ -14142,7 +14244,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/506"
+      self_ref: "#/texts/509"
       parent {
         ref: "#/pictures/4"
       }
@@ -14169,7 +14271,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/507"
+      self_ref: "#/texts/510"
       parent {
         ref: "#/pictures/4"
       }
@@ -14196,7 +14298,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/508"
+      self_ref: "#/texts/511"
       parent {
         ref: "#/pictures/4"
       }
@@ -14223,7 +14325,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/509"
+      self_ref: "#/texts/512"
       parent {
         ref: "#/pictures/4"
       }
@@ -14250,7 +14352,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/510"
+      self_ref: "#/texts/513"
       parent {
         ref: "#/pictures/4"
       }
@@ -14277,7 +14379,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/511"
+      self_ref: "#/texts/514"
       parent {
         ref: "#/pictures/4"
       }
@@ -14304,7 +14406,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/512"
+      self_ref: "#/texts/515"
       parent {
         ref: "#/pictures/4"
       }
@@ -14331,7 +14433,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/513"
+      self_ref: "#/texts/516"
       parent {
         ref: "#/pictures/4"
       }
@@ -14358,7 +14460,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/514"
+      self_ref: "#/texts/517"
       parent {
         ref: "#/pictures/4"
       }
@@ -14385,7 +14487,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/515"
+      self_ref: "#/texts/518"
       parent {
         ref: "#/pictures/4"
       }
@@ -14412,7 +14514,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/516"
+      self_ref: "#/texts/519"
       parent {
         ref: "#/pictures/4"
       }
@@ -14439,7 +14541,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/517"
+      self_ref: "#/texts/520"
       parent {
         ref: "#/pictures/4"
       }
@@ -14466,7 +14568,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/518"
+      self_ref: "#/texts/521"
       parent {
         ref: "#/pictures/4"
       }
@@ -14493,7 +14595,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/519"
+      self_ref: "#/texts/522"
       parent {
         ref: "#/pictures/4"
       }
@@ -14520,7 +14622,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/520"
+      self_ref: "#/texts/523"
       parent {
         ref: "#/pictures/4"
       }
@@ -14547,7 +14649,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/521"
+      self_ref: "#/texts/524"
       parent {
         ref: "#/pictures/4"
       }
@@ -14574,7 +14676,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/522"
+      self_ref: "#/texts/525"
       parent {
         ref: "#/pictures/4"
       }
@@ -14601,7 +14703,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/523"
+      self_ref: "#/texts/526"
       parent {
         ref: "#/pictures/4"
       }
@@ -14628,7 +14730,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/524"
+      self_ref: "#/texts/527"
       parent {
         ref: "#/pictures/4"
       }
@@ -14655,7 +14757,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/525"
+      self_ref: "#/texts/528"
       parent {
         ref: "#/pictures/4"
       }
@@ -14682,7 +14784,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/526"
+      self_ref: "#/texts/529"
       parent {
         ref: "#/pictures/4"
       }
@@ -14709,7 +14811,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/527"
+      self_ref: "#/texts/530"
       parent {
         ref: "#/pictures/4"
       }
@@ -14736,7 +14838,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/528"
+      self_ref: "#/texts/531"
       parent {
         ref: "#/pictures/4"
       }
@@ -14763,7 +14865,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/529"
+      self_ref: "#/texts/532"
       parent {
         ref: "#/pictures/4"
       }
@@ -14790,7 +14892,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/530"
+      self_ref: "#/texts/533"
       parent {
         ref: "#/pictures/4"
       }
@@ -14817,7 +14919,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/531"
+      self_ref: "#/texts/534"
       parent {
         ref: "#/pictures/4"
       }
@@ -14844,7 +14946,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/532"
+      self_ref: "#/texts/535"
       parent {
         ref: "#/pictures/4"
       }
@@ -14871,7 +14973,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/533"
+      self_ref: "#/texts/536"
       parent {
         ref: "#/pictures/4"
       }
@@ -14898,7 +15000,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/534"
+      self_ref: "#/texts/537"
       parent {
         ref: "#/pictures/4"
       }
@@ -14925,7 +15027,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/535"
+      self_ref: "#/texts/538"
       parent {
         ref: "#/pictures/4"
       }
@@ -14952,7 +15054,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/536"
+      self_ref: "#/texts/539"
       parent {
         ref: "#/pictures/4"
       }
@@ -14979,7 +15081,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/537"
+      self_ref: "#/texts/540"
       parent {
         ref: "#/pictures/4"
       }
@@ -15006,7 +15108,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/538"
+      self_ref: "#/texts/541"
       parent {
         ref: "#/pictures/4"
       }
@@ -15033,7 +15135,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/539"
+      self_ref: "#/texts/542"
       parent {
         ref: "#/pictures/4"
       }
@@ -15060,7 +15162,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/540"
+      self_ref: "#/texts/543"
       parent {
         ref: "#/pictures/4"
       }
@@ -15087,7 +15189,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/541"
+      self_ref: "#/texts/544"
       parent {
         ref: "#/pictures/4"
       }
@@ -15114,7 +15216,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/542"
+      self_ref: "#/texts/545"
       parent {
         ref: "#/pictures/4"
       }
@@ -15141,7 +15243,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/543"
+      self_ref: "#/texts/546"
       parent {
         ref: "#/pictures/4"
       }
@@ -15168,7 +15270,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/544"
+      self_ref: "#/texts/547"
       parent {
         ref: "#/pictures/4"
       }
@@ -15195,7 +15297,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/545"
+      self_ref: "#/texts/548"
       parent {
         ref: "#/pictures/4"
       }
@@ -15222,7 +15324,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/546"
+      self_ref: "#/texts/549"
       parent {
         ref: "#/pictures/4"
       }
@@ -15249,7 +15351,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/547"
+      self_ref: "#/texts/550"
       parent {
         ref: "#/pictures/4"
       }
@@ -15276,7 +15378,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/548"
+      self_ref: "#/texts/551"
       parent {
         ref: "#/pictures/4"
       }
@@ -15303,7 +15405,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/549"
+      self_ref: "#/texts/552"
       parent {
         ref: "#/pictures/4"
       }
@@ -15330,7 +15432,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/550"
+      self_ref: "#/texts/553"
       parent {
         ref: "#/pictures/4"
       }
@@ -15357,7 +15459,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/551"
+      self_ref: "#/texts/554"
       parent {
         ref: "#/pictures/4"
       }
@@ -15384,7 +15486,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/552"
+      self_ref: "#/texts/555"
       parent {
         ref: "#/pictures/4"
       }
@@ -15411,7 +15513,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/553"
+      self_ref: "#/texts/556"
       parent {
         ref: "#/pictures/4"
       }
@@ -15438,7 +15540,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/554"
+      self_ref: "#/texts/557"
       parent {
         ref: "#/pictures/4"
       }
@@ -15465,7 +15567,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/555"
+      self_ref: "#/texts/558"
       parent {
         ref: "#/pictures/4"
       }
@@ -15492,7 +15594,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/556"
+      self_ref: "#/texts/559"
       parent {
         ref: "#/pictures/4"
       }
@@ -15519,7 +15621,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/557"
+      self_ref: "#/texts/560"
       parent {
         ref: "#/pictures/4"
       }
@@ -15546,7 +15648,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/558"
+      self_ref: "#/texts/561"
       parent {
         ref: "#/pictures/4"
       }
@@ -15573,7 +15675,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/559"
+      self_ref: "#/texts/562"
       parent {
         ref: "#/pictures/4"
       }
@@ -15600,7 +15702,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/560"
+      self_ref: "#/texts/563"
       parent {
         ref: "#/pictures/4"
       }
@@ -15627,7 +15729,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/561"
+      self_ref: "#/texts/564"
       parent {
         ref: "#/pictures/4"
       }
@@ -15654,7 +15756,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/562"
+      self_ref: "#/texts/565"
       parent {
         ref: "#/pictures/4"
       }
@@ -15681,7 +15783,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/563"
+      self_ref: "#/texts/566"
       parent {
         ref: "#/pictures/4"
       }
@@ -15708,7 +15810,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/564"
+      self_ref: "#/texts/567"
       parent {
         ref: "#/pictures/4"
       }
@@ -15735,7 +15837,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/565"
+      self_ref: "#/texts/568"
       parent {
         ref: "#/pictures/4"
       }
@@ -15762,7 +15864,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/566"
+      self_ref: "#/texts/569"
       parent {
         ref: "#/pictures/4"
       }
@@ -15789,7 +15891,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/567"
+      self_ref: "#/texts/570"
       parent {
         ref: "#/pictures/4"
       }
@@ -15816,7 +15918,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/568"
+      self_ref: "#/texts/571"
       parent {
         ref: "#/pictures/4"
       }
@@ -15843,7 +15945,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/569"
+      self_ref: "#/texts/572"
       parent {
         ref: "#/pictures/4"
       }
@@ -15870,7 +15972,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/570"
+      self_ref: "#/texts/573"
       parent {
         ref: "#/pictures/4"
       }
@@ -15897,7 +15999,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/571"
+      self_ref: "#/texts/574"
       parent {
         ref: "#/pictures/4"
       }
@@ -15924,7 +16026,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/572"
+      self_ref: "#/texts/575"
       parent {
         ref: "#/pictures/4"
       }
@@ -15951,7 +16053,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/573"
+      self_ref: "#/texts/576"
       parent {
         ref: "#/pictures/4"
       }
@@ -15978,7 +16080,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/574"
+      self_ref: "#/texts/577"
       parent {
         ref: "#/pictures/4"
       }
@@ -16005,7 +16107,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/575"
+      self_ref: "#/texts/578"
       parent {
         ref: "#/pictures/4"
       }
@@ -16032,7 +16134,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/576"
+      self_ref: "#/texts/579"
       parent {
         ref: "#/pictures/4"
       }
@@ -16059,7 +16161,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/577"
+      self_ref: "#/texts/580"
       parent {
         ref: "#/pictures/4"
       }
@@ -16086,7 +16188,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/578"
+      self_ref: "#/texts/581"
       parent {
         ref: "#/pictures/4"
       }
@@ -16113,7 +16215,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/579"
+      self_ref: "#/texts/582"
       parent {
         ref: "#/pictures/4"
       }
@@ -16140,7 +16242,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/580"
+      self_ref: "#/texts/583"
       parent {
         ref: "#/pictures/4"
       }
@@ -16167,7 +16269,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/581"
+      self_ref: "#/texts/584"
       parent {
         ref: "#/pictures/4"
       }
@@ -16194,7 +16296,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/582"
+      self_ref: "#/texts/585"
       parent {
         ref: "#/pictures/4"
       }
@@ -16221,7 +16323,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/583"
+      self_ref: "#/texts/586"
       parent {
         ref: "#/pictures/4"
       }
@@ -16248,7 +16350,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/584"
+      self_ref: "#/texts/587"
       parent {
         ref: "#/pictures/4"
       }
@@ -16275,7 +16377,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/585"
+      self_ref: "#/texts/588"
       parent {
         ref: "#/pictures/4"
       }
@@ -16302,7 +16404,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/586"
+      self_ref: "#/texts/589"
       parent {
         ref: "#/pictures/4"
       }
@@ -16329,7 +16431,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/587"
+      self_ref: "#/texts/590"
       parent {
         ref: "#/pictures/4"
       }
@@ -16356,7 +16458,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/588"
+      self_ref: "#/texts/591"
       parent {
         ref: "#/pictures/4"
       }
@@ -16383,7 +16485,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/589"
+      self_ref: "#/texts/592"
       parent {
         ref: "#/pictures/4"
       }
@@ -16410,7 +16512,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/590"
+      self_ref: "#/texts/593"
       parent {
         ref: "#/pictures/4"
       }
@@ -16437,7 +16539,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/591"
+      self_ref: "#/texts/594"
       parent {
         ref: "#/pictures/4"
       }
@@ -16464,7 +16566,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/592"
+      self_ref: "#/texts/595"
       parent {
         ref: "#/pictures/4"
       }
@@ -16491,7 +16593,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/593"
+      self_ref: "#/texts/596"
       parent {
         ref: "#/pictures/4"
       }
@@ -16518,7 +16620,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/594"
+      self_ref: "#/texts/597"
       parent {
         ref: "#/pictures/4"
       }
@@ -16545,7 +16647,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/595"
+      self_ref: "#/texts/598"
       parent {
         ref: "#/pictures/4"
       }
@@ -16572,7 +16674,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/596"
+      self_ref: "#/texts/599"
       parent {
         ref: "#/pictures/4"
       }
@@ -16599,7 +16701,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/597"
+      self_ref: "#/texts/600"
       parent {
         ref: "#/pictures/4"
       }
@@ -16626,7 +16728,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/598"
+      self_ref: "#/texts/601"
       parent {
         ref: "#/pictures/4"
       }
@@ -16653,7 +16755,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/599"
+      self_ref: "#/texts/602"
       parent {
         ref: "#/pictures/4"
       }
@@ -16680,7 +16782,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/600"
+      self_ref: "#/texts/603"
       parent {
         ref: "#/pictures/4"
       }
@@ -16707,7 +16809,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/601"
+      self_ref: "#/texts/604"
       parent {
         ref: "#/pictures/4"
       }
@@ -16734,7 +16836,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/602"
+      self_ref: "#/texts/605"
       parent {
         ref: "#/pictures/4"
       }
@@ -16761,7 +16863,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/603"
+      self_ref: "#/texts/606"
       parent {
         ref: "#/pictures/4"
       }
@@ -16788,7 +16890,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/604"
+      self_ref: "#/texts/607"
       parent {
         ref: "#/pictures/4"
       }
@@ -16815,7 +16917,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/605"
+      self_ref: "#/texts/608"
       parent {
         ref: "#/pictures/4"
       }
@@ -16842,7 +16944,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/606"
+      self_ref: "#/texts/609"
       parent {
         ref: "#/pictures/4"
       }
@@ -16869,7 +16971,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/607"
+      self_ref: "#/texts/610"
       parent {
         ref: "#/pictures/4"
       }
@@ -16896,7 +16998,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/608"
+      self_ref: "#/texts/611"
       parent {
         ref: "#/pictures/4"
       }
@@ -16923,7 +17025,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/609"
+      self_ref: "#/texts/612"
       parent {
         ref: "#/pictures/4"
       }
@@ -16950,7 +17052,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/610"
+      self_ref: "#/texts/613"
       parent {
         ref: "#/pictures/4"
       }
@@ -16977,7 +17079,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/611"
+      self_ref: "#/texts/614"
       parent {
         ref: "#/pictures/4"
       }
@@ -17004,7 +17106,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/612"
+      self_ref: "#/texts/615"
       parent {
         ref: "#/pictures/4"
       }
@@ -17031,7 +17133,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/613"
+      self_ref: "#/texts/616"
       parent {
         ref: "#/pictures/4"
       }
@@ -17058,7 +17160,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/614"
+      self_ref: "#/texts/617"
       parent {
         ref: "#/pictures/4"
       }
@@ -17085,7 +17187,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/615"
+      self_ref: "#/texts/618"
       parent {
         ref: "#/pictures/4"
       }
@@ -17112,7 +17214,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/616"
+      self_ref: "#/texts/619"
       parent {
         ref: "#/pictures/4"
       }
@@ -17139,7 +17241,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/617"
+      self_ref: "#/texts/620"
       parent {
         ref: "#/pictures/4"
       }
@@ -17166,7 +17268,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/618"
+      self_ref: "#/texts/621"
       parent {
         ref: "#/pictures/4"
       }
@@ -17193,7 +17295,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/619"
+      self_ref: "#/texts/622"
       parent {
         ref: "#/pictures/4"
       }
@@ -17220,7 +17322,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/620"
+      self_ref: "#/texts/623"
       parent {
         ref: "#/pictures/4"
       }
@@ -17247,7 +17349,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/621"
+      self_ref: "#/texts/624"
       parent {
         ref: "#/pictures/4"
       }
@@ -17274,7 +17376,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/622"
+      self_ref: "#/texts/625"
       parent {
         ref: "#/pictures/4"
       }
@@ -17301,7 +17403,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/623"
+      self_ref: "#/texts/626"
       parent {
         ref: "#/pictures/4"
       }
@@ -17328,7 +17430,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/624"
+      self_ref: "#/texts/627"
       parent {
         ref: "#/pictures/4"
       }
@@ -17355,7 +17457,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/625"
+      self_ref: "#/texts/628"
       parent {
         ref: "#/pictures/4"
       }
@@ -17382,7 +17484,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/626"
+      self_ref: "#/texts/629"
       parent {
         ref: "#/pictures/4"
       }
@@ -17409,7 +17511,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/627"
+      self_ref: "#/texts/630"
       parent {
         ref: "#/pictures/4"
       }
@@ -17436,7 +17538,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/628"
+      self_ref: "#/texts/631"
       parent {
         ref: "#/pictures/4"
       }
@@ -17463,7 +17565,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/629"
+      self_ref: "#/texts/632"
       parent {
         ref: "#/pictures/4"
       }
@@ -17490,7 +17592,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/630"
+      self_ref: "#/texts/633"
       parent {
         ref: "#/pictures/4"
       }
@@ -17517,7 +17619,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/631"
+      self_ref: "#/texts/634"
       parent {
         ref: "#/pictures/4"
       }
@@ -17544,7 +17646,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/632"
+      self_ref: "#/texts/635"
       parent {
         ref: "#/pictures/4"
       }
@@ -17571,7 +17673,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/633"
+      self_ref: "#/texts/636"
       parent {
         ref: "#/pictures/4"
       }
@@ -17598,7 +17700,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/634"
+      self_ref: "#/texts/637"
       parent {
         ref: "#/pictures/4"
       }
@@ -17625,7 +17727,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/635"
+      self_ref: "#/texts/638"
       parent {
         ref: "#/pictures/4"
       }
@@ -17652,7 +17754,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/636"
+      self_ref: "#/texts/639"
       parent {
         ref: "#/pictures/4"
       }
@@ -17679,7 +17781,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/637"
+      self_ref: "#/texts/640"
       parent {
         ref: "#/pictures/4"
       }
@@ -17706,7 +17808,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/638"
+      self_ref: "#/texts/641"
       parent {
         ref: "#/pictures/4"
       }
@@ -17733,7 +17835,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/639"
+      self_ref: "#/texts/642"
       parent {
         ref: "#/pictures/4"
       }
@@ -17760,7 +17862,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/640"
+      self_ref: "#/texts/643"
       parent {
         ref: "#/pictures/4"
       }
@@ -17787,7 +17889,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/641"
+      self_ref: "#/texts/644"
       parent {
         ref: "#/pictures/4"
       }
@@ -17814,7 +17916,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/642"
+      self_ref: "#/texts/645"
       parent {
         ref: "#/pictures/4"
       }
@@ -17841,7 +17943,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/643"
+      self_ref: "#/texts/646"
       parent {
         ref: "#/pictures/4"
       }
@@ -17868,7 +17970,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/644"
+      self_ref: "#/texts/647"
       parent {
         ref: "#/pictures/4"
       }
@@ -17895,7 +17997,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/645"
+      self_ref: "#/texts/648"
       parent {
         ref: "#/pictures/4"
       }
@@ -17916,87 +18018,6 @@ texts {
       }
       orig: "68-85"
       text: "68-85"
-    }
-  }
-}
-texts {
-  text {
-    base {
-      self_ref: "#/texts/646"
-      parent {
-        ref: "#/pictures/4"
-      }
-      content_layer: CONTENT_LAYER_BODY
-      label: DOC_ITEM_LABEL_TEXT
-      prov {
-        page_no: 9
-        bbox {
-          l: 88.67599474002452
-          t: 598.9852484028231
-          r: 346.25412609117785
-          b: 593.6693560321321
-          coord_origin: COORD_ORIGIN_BOTTOMLEFT
-        }
-        charspan {
-          end: 130
-        }
-      }
-      orig: "KDD \'22, August 14-18, 2022, Washington, DC, USA Birgit Pfitzmann, Christoph Auer, Michele Dolfi, Ahmed S. Nassar, and Peter Staar"
-      text: "KDD \'22, August 14-18, 2022, Washington, DC, USA Birgit Pfitzmann, Christoph Auer, Michele Dolfi, Ahmed S. Nassar, and Peter Staar"
-    }
-  }
-}
-texts {
-  text {
-    base {
-      self_ref: "#/texts/647"
-      parent {
-        ref: "#/pictures/4"
-      }
-      content_layer: CONTENT_LAYER_BODY
-      label: DOC_ITEM_LABEL_TEXT
-      prov {
-        page_no: 9
-        bbox {
-          l: 88.5248401077867
-          t: 586.8209508368263
-          r: 346.4005908445562
-          b: 580.6763103876729
-          coord_origin: COORD_ORIGIN_BOTTOMLEFT
-        }
-        charspan {
-          end: 123
-        }
-      }
-      orig: "Table 1: DocLayNet dataset overview. Along with the frequency of each class label, we present the relative occurrence (as %"
-      text: "Table 1: DocLayNet dataset overview. Along with the frequency of each class label, we present the relative occurrence (as %"
-    }
-  }
-}
-texts {
-  text {
-    base {
-      self_ref: "#/texts/648"
-      parent {
-        ref: "#/pictures/4"
-      }
-      content_layer: CONTENT_LAYER_BODY
-      label: DOC_ITEM_LABEL_TEXT
-      prov {
-        page_no: 9
-        bbox {
-          l: 88.67599474002452
-          t: 581.2247050909702
-          r: 346.2541260911779
-          b: 575.0800646418168
-          coord_origin: COORD_ORIGIN_BOTTOMLEFT
-        }
-        charspan {
-          end: 124
-        }
-      }
-      orig: "of row \"Total\") in the train, test and validation sets. The inter-annotator agreement is computed as the mAP@0.5-0.95 metric"
-      text: "of row \"Total\") in the train, test and validation sets. The inter-annotator agreement is computed as the mAP@0.5-0.95 metric"
     }
   }
 }
@@ -20250,6 +20271,20 @@ texts {
           end: 122
         }
       }
+      orig: "Phase 1: Data selection and preparation. Our inclusion criwhile coverage ensures that all meaningful items on a page can"
+      text: "Phase 1: Data selection and preparation. Our inclusion criwhile coverage ensures that all meaningful items on a page can"
+    }
+  }
+}
+texts {
+  text {
+    base {
+      self_ref: "#/texts/732"
+      parent {
+        ref: "#/body"
+      }
+      content_layer: CONTENT_LAYER_BODY
+      label: DOC_ITEM_LABEL_TEXT
       prov {
         page_no: 9
         bbox {
@@ -20260,10 +20295,23 @@ texts {
           coord_origin: COORD_ORIGIN_BOTTOMLEFT
         }
         charspan {
-          start: 121
-          end: 188
+          end: 67
         }
       }
+      orig: "be annotated. We refrained from class labels that are very specific"
+      text: "be annotated. We refrained from class labels that are very specific"
+    }
+  }
+}
+texts {
+  text {
+    base {
+      self_ref: "#/texts/733"
+      parent {
+        ref: "#/body"
+      }
+      content_layer: CONTENT_LAYER_BODY
+      label: DOC_ITEM_LABEL_TEXT
       prov {
         page_no: 9
         bbox {
@@ -20274,10 +20322,23 @@ texts {
           coord_origin: COORD_ORIGIN_BOTTOMLEFT
         }
         charspan {
-          start: 189
-          end: 256
+          end: 67
         }
       }
+      orig: "to a document category, such as Abstract in the Scientific Articles"
+      text: "to a document category, such as Abstract in the Scientific Articles"
+    }
+  }
+}
+texts {
+  text {
+    base {
+      self_ref: "#/texts/734"
+      parent {
+        ref: "#/body"
+      }
+      content_layer: CONTENT_LAYER_BODY
+      label: DOC_ITEM_LABEL_TEXT
       prov {
         page_no: 9
         bbox {
@@ -20288,10 +20349,23 @@ texts {
           coord_origin: COORD_ORIGIN_BOTTOMLEFT
         }
         charspan {
-          start: 257
-          end: 326
+          end: 69
         }
       }
+      orig: "category. We also avoided class labels that are tightly linked to the"
+      text: "category. We also avoided class labels that are tightly linked to the"
+    }
+  }
+}
+texts {
+  text {
+    base {
+      self_ref: "#/texts/735"
+      parent {
+        ref: "#/body"
+      }
+      content_layer: CONTENT_LAYER_BODY
+      label: DOC_ITEM_LABEL_TEXT
       prov {
         page_no: 9
         bbox {
@@ -20302,19 +20376,18 @@ texts {
           coord_origin: COORD_ORIGIN_BOTTOMLEFT
         }
         charspan {
-          start: 327
-          end: 396
+          end: 69
         }
       }
-      orig: "Phase 1: Data selection and preparation. Our inclusion criwhile coverage ensures that all meaningful items on a page can be annotated. We refrained from class labels that are very specific to a document category, such as Abstract in the Scientific Articles category. We also avoided class labels that are tightly linked to the semantics of the text. Labels such as Author and Affiliation, as seen"
-      text: "Phase 1: Data selection and preparation. Our inclusion criwhile coverage ensures that all meaningful items on a page can be annotated. We refrained from class labels that are very specific to a document category, such as Abstract in the Scientific Articles category. We also avoided class labels that are tightly linked to the semantics of the text. Labels such as Author and Affiliation, as seen"
+      orig: "semantics of the text. Labels such as Author and Affiliation, as seen"
+      text: "semantics of the text. Labels such as Author and Affiliation, as seen"
     }
   }
 }
 texts {
   text {
     base {
-      self_ref: "#/texts/732"
+      self_ref: "#/texts/736"
       parent {
         ref: "#/body"
       }
@@ -20341,7 +20414,7 @@ texts {
 texts {
   text {
     base {
-      self_ref: "#/texts/733"
+      self_ref: "#/texts/737"
       parent {
         ref: "#/body"
       }
@@ -21477,10 +21550,10 @@ pictures {
   prov {
     page_no: 7
     bbox {
-      l: 110.23389434814453
-      t: 672.6268310546875
-      r: 528.7980346679688
-      b: 434.4475402832031
+      l: 110.98285675048828
+      t: 671.7566680908203
+      r: 528.7282104492188
+      b: 434.8449401855469
       coord_origin: COORD_ORIGIN_BOTTOMLEFT
     }
     charspan {
@@ -21500,10 +21573,10 @@ pictures {
   prov {
     page_no: 8
     bbox {
-      l: 237.5516815185547
-      t: 550.6045532226562
-      r: 337.7131652832031
-      b: 476.2703552246094
+      l: 237.54454040527344
+      t: 550.7754058837891
+      r: 337.6544494628906
+      b: 476.3569030761719
       coord_origin: COORD_ORIGIN_BOTTOMLEFT
     }
     charspan {
@@ -21517,15 +21590,6 @@ pictures {
   self_ref: "#/pictures/4"
   parent {
     ref: "#/body"
-  }
-  children {
-    ref: "#/texts/448"
-  }
-  children {
-    ref: "#/texts/449"
-  }
-  children {
-    ref: "#/texts/450"
   }
   children {
     ref: "#/texts/451"
@@ -22360,10 +22424,10 @@ pictures {
   prov {
     page_no: 9
     bbox {
-      l: 108.8869400024414
-      t: 609.7678527832031
-      r: 544.5343627929688
-      b: 308.759033203125
+      l: 107.3284683227539
+      t: 578.3574829101562
+      r: 544.758544921875
+      b: 308.6175231933594
       coord_origin: COORD_ORIGIN_BOTTOMLEFT
     }
     charspan {
@@ -23341,10 +23405,10 @@ tables {
   prov {
     page_no: 8
     bbox {
-      l: 125.11444091796875
-      t: 505.21826171875
-      r: 222.8567657470703
-      b: 437.7227478027344
+      l: 125.12763214111328
+      t: 505.2848815917969
+      r: 222.86526489257812
+      b: 437.72442626953125
       coord_origin: COORD_ORIGIN_BOTTOMLEFT
     }
     charspan {
@@ -23716,10 +23780,10 @@ tables {
   prov {
     page_no: 8
     bbox {
-      l: 366.87384033203125
-      t: 542.7561340332031
-      r: 461.23480224609375
-      b: 450.7313232421875
+      l: 366.8445129394531
+      t: 542.9332580566406
+      r: 461.2027587890625
+      b: 450.7562561035156
       coord_origin: COORD_ORIGIN_BOTTOMLEFT
     }
     charspan {
