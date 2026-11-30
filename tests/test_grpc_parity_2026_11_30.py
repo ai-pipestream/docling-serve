@@ -1,0 +1,592 @@
+"""Parity coverage for the 2026-11-30 sync (serve v1.40.0+, docling-slim 2.155.0).
+
+Every case is protobuf only: requests are built as proto messages, encoded,
+sent through a real grpc.aio server (FakeOrchestrator records the typed
+Pydantic options the server enqueues) or decoded with ParseFromString.
+
+Covers PdfBackendOptions (gRParse #502), TesseractCliOcrOptions
+.embed_render_dpi (#503), DocLang options and Granite Docling v2 presets
+(#504), EngineModelConfig.min_engine_version and ApiModelConfig timeout and
+concurrency (#505), and the callback admission settings (#501).
+"""
+
+from dataclasses import replace
+
+import grpc
+import pytest
+from fastapi import HTTPException
+
+from docling.datamodel.backend_options import PdfBackendOptions
+from docling.datamodel.pipeline_options import (
+    DocLangOptions,
+    TesseractCliOcrOptions,
+    VlmConvertOptions,
+)
+from docling.datamodel.stage_model_specs import ApiModelConfig, EngineModelConfig
+from docling.datamodel.vlm_prompts import DocLangTask
+from docling.models.inference_engines.vlm.base import VlmEngineType
+
+from docling_serve.grpc.gen.ai.docling.serve.v1 import (
+    docling_serve_pb2,
+    docling_serve_types_pb2,
+)
+from docling_serve.grpc.mapping import (
+    _DOCLANG_TASK_FROM_PROTO,
+    _preset_from_proto,
+    _to_api_model_config,
+    _to_engine_model_config,
+    _to_vlm_convert_options,
+)
+from docling_serve.policy import build_service_policy, validate_callbacks
+from docling_serve.settings import DoclingServeSettings, docling_serve_settings
+from tests.test_grpc_service_fake import (
+    FakeOrchestrator,
+    _batch_request,
+    _dummy_hybrid_request,
+    _file_convert_request,
+    _server_with,
+)
+
+pb = docling_serve_types_pb2
+
+
+def _wire(message):
+    """Encode and decode, so every assertion sees what a client puts on the wire."""
+    again = type(message)()
+    again.ParseFromString(message.SerializeToString())
+    return again
+
+
+def _policy(**changes):
+    return replace(build_service_policy(docling_serve_settings), **changes)
+
+
+async def _convert(options: pb.ConvertDocumentOptions, policy=None):
+    """Send ConvertSource with options; return the enqueued Pydantic options."""
+    orchestrator = FakeOrchestrator()
+    request = _file_convert_request()
+    request.request.options.CopyFrom(options)
+    request = _wire(request)
+    async with _server_with(policy=policy, orchestrator=orchestrator) as stub:
+        await stub.ConvertSource(request)
+    assert len(orchestrator.enqueue_kwargs) == 1
+    return orchestrator.tasks["task-1"].convert_options
+
+
+async def _convert_rejected(options: pb.ConvertDocumentOptions, policy=None) -> str:
+    request = _file_convert_request()
+    request.request.options.CopyFrom(options)
+    request = _wire(request)
+    async with _server_with(policy=policy) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ConvertSource(request)
+    assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    return exc_info.value.details()
+
+
+# ---------------------------------------------------------------------------
+# Field numbers and enum shape
+# ---------------------------------------------------------------------------
+
+
+def test_field_numbers_follow_the_report():
+    def number(message, field):
+        return message.DESCRIPTOR.fields_by_name[field].number
+
+    assert number(pb.ConvertDocumentOptions, "pdf_backend_options") == 71
+    assert number(pb.PdfBackendOptions, "password") == 1
+    assert number(pb.PdfBackendOptions, "enforce_same_font") == 2
+    assert number(pb.PdfBackendOptions, "do_char_normalization") == 3
+    assert number(pb.TesseractCliOcrOptions, "embed_render_dpi") == 5
+    assert number(pb.VlmConvertOptions, "doclang") == 8
+    assert number(pb.DocLangOptions, "doclang_tasks") == 1
+    assert number(pb.DocLangTaskSelection, "values") == 1
+    assert number(pb.DocLangTaskSelection, "values_raw") == 2
+    assert number(pb.EngineModelConfig, "min_engine_version") == 6
+    assert number(pb.ApiModelConfig, "timeout") == 2
+    assert number(pb.ApiModelConfig, "concurrency") == 3
+    assert pb.VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_500M == 29
+    assert pb.VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_2B == 30
+
+
+def test_optional_fields_track_presence():
+    for message, field in (
+        (pb.PdfBackendOptions, "password"),
+        (pb.PdfBackendOptions, "enforce_same_font"),
+        (pb.PdfBackendOptions, "do_char_normalization"),
+        (pb.TesseractCliOcrOptions, "embed_render_dpi"),
+        (pb.VlmConvertOptions, "doclang"),
+        (pb.DocLangOptions, "doclang_tasks"),
+        (pb.EngineModelConfig, "min_engine_version"),
+        (pb.ApiModelConfig, "timeout"),
+        (pb.ApiModelConfig, "concurrency"),
+        (pb.ConvertDocumentOptions, "pdf_backend_options"),
+    ):
+        assert message.DESCRIPTOR.fields_by_name[field].has_presence, field
+
+
+def test_doclang_task_enum_matches_docling_in_order():
+    names = [v.name for v in pb.DocLangTask.DESCRIPTOR.values]
+    assert names[0] == "DOC_LANG_TASK_UNSPECIFIED"
+    assert names[1:] == [f"DOC_LANG_TASK_{member.name}" for member in DocLangTask]
+    assert [v.number for v in pb.DocLangTask.DESCRIPTOR.values] == list(
+        range(len(DocLangTask) + 1)
+    )
+    assert list(_DOCLANG_TASK_FROM_PROTO.values()) == list(DocLangTask)
+
+
+def test_vlm_preset_enum_matches_docling_registry():
+    proto_ids = {
+        name.removeprefix("VLM_PIPELINE_PRESET_").lower()
+        for name, number in pb.VlmPipelinePreset.items()
+        if number != 0
+    }
+    assert proto_ids == set(VlmConvertOptions.list_preset_ids())
+    assert {"granite_docling_v2_500m", "granite_docling_v2_2b"} <= proto_ids
+
+
+# ---------------------------------------------------------------------------
+# Optional bools: omitted, true and false through the wire
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("field", ["enforce_same_font", "do_char_normalization"])
+def test_pdf_backend_bool_presence_on_the_wire(field):
+    omitted = _wire(pb.PdfBackendOptions())
+    assert not omitted.HasField(field)
+    false = _wire(pb.PdfBackendOptions(**{field: False}))
+    assert false.HasField(field)
+    assert getattr(false, field) is False
+    true = _wire(pb.PdfBackendOptions(**{field: True}))
+    assert true.HasField(field)
+    assert getattr(true, field) is True
+
+
+def test_embed_render_dpi_presence_on_the_wire():
+    assert not _wire(pb.TesseractCliOcrOptions()).HasField("embed_render_dpi")
+    false = _wire(pb.TesseractCliOcrOptions(embed_render_dpi=False))
+    assert false.HasField("embed_render_dpi")
+    assert false.embed_render_dpi is False
+
+
+@pytest.mark.asyncio
+async def test_pdf_backend_options_omitted_keeps_library_default():
+    options = await _convert(pb.ConvertDocumentOptions())
+    assert "pdf_backend_options" not in type(options).model_fields
+    # The converter builds the library default.
+    assert PdfBackendOptions().do_char_normalization is True
+    assert PdfBackendOptions().enforce_same_font is True
+
+
+@pytest.mark.asyncio
+async def test_pdf_backend_options_set_to_library_default_is_accepted():
+    options = pb.ConvertDocumentOptions(
+        pdf_backend_options=pb.PdfBackendOptions(
+            enforce_same_font=True, do_char_normalization=True
+        )
+    )
+    await _convert(options)
+    empty = pb.ConvertDocumentOptions(pdf_backend_options=pb.PdfBackendOptions())
+    await _convert(empty)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["enforce_same_font", "do_char_normalization"])
+async def test_pdf_backend_options_false_is_rejected_not_ignored(field):
+    options = pb.ConvertDocumentOptions(
+        pdf_backend_options=pb.PdfBackendOptions(**{field: False})
+    )
+    detail = await _convert_rejected(options)
+    assert f"pdf_backend_options.{field}=false cannot be applied" in detail
+    assert "library default is true" in detail
+
+
+@pytest.mark.asyncio
+async def test_pdf_backend_options_password_is_rejected_not_ignored():
+    options = pb.ConvertDocumentOptions(
+        pdf_backend_options=pb.PdfBackendOptions(password="s3cret")
+    )
+    detail = await _convert_rejected(options)
+    assert "pdf_backend_options.password cannot be applied" in detail
+    assert "s3cret" not in detail
+
+
+def _tesseract_cli_options(**fields) -> pb.ConvertDocumentOptions:
+    return pb.ConvertDocumentOptions(
+        do_ocr=True, tesseract_cli=pb.TesseractCliOcrOptions(**fields)
+    )
+
+
+def _typed_tesseract_cli(options) -> TesseractCliOcrOptions:
+    config = dict(options.ocr_custom_config)
+    assert config.pop("kind") == "tesseract"
+    return TesseractCliOcrOptions.model_validate(config)
+
+
+@pytest.mark.asyncio
+async def test_embed_render_dpi_omitted_stays_omitted_through_grpc():
+    options = await _convert(_tesseract_cli_options(psm=6))
+    assert "embed_render_dpi" not in options.ocr_custom_config
+    typed = _typed_tesseract_cli(options)
+    assert typed.psm == 6
+    assert typed.embed_render_dpi is True  # library default, not set by serve
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [False, True])
+async def test_embed_render_dpi_explicit_value_through_grpc(value):
+    options = await _convert(_tesseract_cli_options(embed_render_dpi=value))
+    assert options.ocr_custom_config["embed_render_dpi"] is value
+    assert _typed_tesseract_cli(options).embed_render_dpi is value
+
+
+# ---------------------------------------------------------------------------
+# DocLang options
+# ---------------------------------------------------------------------------
+
+
+def _doclang_vlm_config(doclang=None, response_format=pb.RESPONSE_FORMAT_DOCLANG):
+    config = pb.VlmConvertOptions(
+        engine_options=pb.BaseVlmEngineOptions(
+            engine_type=pb.VLM_ENGINE_TYPE_TRANSFORMERS
+        ),
+        model_spec=pb.VlmModelSpec(
+            name="Granite-Docling-v2-500M",
+            default_repo_id="ibm-granite/granite-docling-v2-500m",
+            prompt="",
+            response_format=response_format,
+        ),
+    )
+    if doclang is not None:
+        config.doclang.CopyFrom(doclang)
+    return config
+
+
+def _vlm_options(config: pb.VlmConvertOptions) -> pb.ConvertDocumentOptions:
+    return pb.ConvertDocumentOptions(
+        pipeline=pb.PROCESSING_PIPELINE_VLM, vlm_pipeline_custom_config=config
+    )
+
+
+def _vlm_policy():
+    return _policy(custom_vlm_enabled=True)
+
+
+@pytest.mark.asyncio
+async def test_doclang_omitted_means_full_page_through_grpc():
+    options = await _convert(_vlm_options(_doclang_vlm_config()), _vlm_policy())
+    assert options.vlm_pipeline_custom_config.doclang.tasks is None
+
+
+@pytest.mark.asyncio
+async def test_doclang_without_selection_means_full_page_through_grpc():
+    config = _doclang_vlm_config(pb.DocLangOptions())
+    assert config.HasField("doclang")
+    options = await _convert(_vlm_options(config), _vlm_policy())
+    assert options.vlm_pipeline_custom_config.doclang.tasks is None
+
+
+@pytest.mark.asyncio
+async def test_doclang_typed_values_through_grpc():
+    selection = pb.DocLangTaskSelection(
+        values=[
+            pb.DOC_LANG_TASK_TABLE,
+            pb.DOC_LANG_TASK_LAYOUT,
+            pb.DOC_LANG_TASK_TABLE,
+            pb.DOC_LANG_TASK_DESCRIPTION,
+        ]
+    )
+    config = _doclang_vlm_config(pb.DocLangOptions(doclang_tasks=selection))
+    options = await _convert(_vlm_options(config), _vlm_policy())
+    # docling collapses duplicates and keeps first-seen order.
+    assert options.vlm_pipeline_custom_config.doclang.tasks == [
+        DocLangTask.TABLE,
+        DocLangTask.LAYOUT,
+        DocLangTask.DESCRIPTION,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_doclang_every_task_value_maps_through_grpc():
+    selection = pb.DocLangTaskSelection(values=list(_DOCLANG_TASK_FROM_PROTO))
+    config = _doclang_vlm_config(pb.DocLangOptions(doclang_tasks=selection))
+    options = await _convert(_vlm_options(config), _vlm_policy())
+    assert options.vlm_pipeline_custom_config.doclang.tasks == list(DocLangTask)
+
+
+@pytest.mark.asyncio
+async def test_doclang_raw_names_known_to_docling_are_accepted():
+    selection = pb.DocLangTaskSelection(values_raw=["smiles", "ocr"])
+    config = _doclang_vlm_config(pb.DocLangOptions(doclang_tasks=selection))
+    options = await _convert(_vlm_options(config), _vlm_policy())
+    assert options.vlm_pipeline_custom_config.doclang.tasks == [
+        DocLangTask.SMILES,
+        DocLangTask.OCR,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_doclang_present_empty_selection_is_rejected():
+    config = _doclang_vlm_config(
+        pb.DocLangOptions(doclang_tasks=pb.DocLangTaskSelection())
+    )
+    wired = _wire(config)
+    assert wired.doclang.HasField("doclang_tasks")
+    detail = await _convert_rejected(_vlm_options(config), _vlm_policy())
+    assert "doclang_tasks must name at least one task" in detail
+
+
+@pytest.mark.asyncio
+async def test_doclang_values_and_raw_are_mutually_exclusive():
+    selection = pb.DocLangTaskSelection(
+        values=[pb.DOC_LANG_TASK_OCR], values_raw=["table"]
+    )
+    config = _doclang_vlm_config(pb.DocLangOptions(doclang_tasks=selection))
+    detail = await _convert_rejected(_vlm_options(config), _vlm_policy())
+    assert "mutually exclusive" in detail
+
+
+@pytest.mark.asyncio
+async def test_doclang_unknown_raw_name_is_rejected_not_dropped():
+    selection = pb.DocLangTaskSelection(values_raw=["ocr", "hologram"])
+    config = _doclang_vlm_config(pb.DocLangOptions(doclang_tasks=selection))
+    detail = await _convert_rejected(_vlm_options(config), _vlm_policy())
+    assert "'hologram' is not a known DocLangTask" in detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tag", [pb.DOC_LANG_TASK_UNSPECIFIED, 99])
+async def test_doclang_unspecified_or_unknown_tag_is_rejected(tag):
+    selection = pb.DocLangTaskSelection()
+    selection.values.append(tag)
+    config = _doclang_vlm_config(pb.DocLangOptions(doclang_tasks=selection))
+    wired = _wire(config)
+    assert list(wired.doclang.doclang_tasks.values) == [tag]
+    detail = await _convert_rejected(_vlm_options(config), _vlm_policy())
+    assert f"tag {tag} is not a known task" in detail
+
+
+@pytest.mark.asyncio
+async def test_doclang_tasks_on_non_doclang_model_are_rejected():
+    selection = pb.DocLangTaskSelection(values=[pb.DOC_LANG_TASK_TABLE])
+    config = _doclang_vlm_config(
+        pb.DocLangOptions(doclang_tasks=selection),
+        response_format=pb.RESPONSE_FORMAT_MARKDOWN,
+    )
+    detail = await _convert_rejected(_vlm_options(config), _vlm_policy())
+    assert "doclang.tasks needs a model with the doclang response format" in detail
+
+
+def test_doclang_mapping_returns_typed_docling_options():
+    selection = pb.DocLangTaskSelection(values=[pb.DOC_LANG_TASK_CODE])
+    mapped = _to_vlm_convert_options(
+        _wire(_doclang_vlm_config(pb.DocLangOptions(doclang_tasks=selection)))
+    )
+    assert isinstance(mapped.doclang, DocLangOptions)
+    assert mapped.doclang.tasks == [DocLangTask.CODE]
+
+
+# ---------------------------------------------------------------------------
+# Granite Docling v2 presets
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tag", "preset_id"),
+    [
+        (pb.VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_500M, "granite_docling_v2_500m"),
+        (pb.VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_2B, "granite_docling_v2_2b"),
+    ],
+)
+async def test_granite_docling_v2_preset_through_grpc(tag, preset_id):
+    options = await _convert(
+        pb.ConvertDocumentOptions(
+            pipeline=pb.PROCESSING_PIPELINE_VLM, vlm_pipeline_preset=tag
+        )
+    )
+    assert options.vlm_pipeline_preset == preset_id
+
+
+def test_unknown_preset_tag_uses_the_raw_companion():
+    options = pb.ConvertDocumentOptions(vlm_pipeline_preset_raw="granite_docling_v3")
+    options.vlm_pipeline_preset = 31
+    wired = _wire(options)
+    assert wired.vlm_pipeline_preset == 31
+    assert _preset_from_proto(wired, "vlm_pipeline_preset") == "granite_docling_v3"
+    bare = pb.ConvertDocumentOptions()
+    bare.vlm_pipeline_preset = 31
+    with pytest.raises(ValueError, match="vlm_pipeline_preset_raw is absent"):
+        _preset_from_proto(_wire(bare), "vlm_pipeline_preset")
+
+
+# ---------------------------------------------------------------------------
+# EngineModelConfig.min_engine_version, ApiModelConfig timeout and concurrency
+# ---------------------------------------------------------------------------
+
+
+def test_engine_model_config_min_engine_version():
+    mapped = _to_engine_model_config(
+        _wire(pb.EngineModelConfig(repo_id="org/m", min_engine_version="5.23.0"))
+    )
+    assert isinstance(mapped, EngineModelConfig)
+    assert mapped.min_engine_version == "5.23.0"
+    assert (
+        _to_engine_model_config(_wire(pb.EngineModelConfig())).min_engine_version
+        is None
+    )
+
+
+def test_api_model_config_timeout_and_concurrency():
+    mapped = _to_api_model_config(_wire(pb.ApiModelConfig(timeout=90.0, concurrency=4)))
+    assert isinstance(mapped, ApiModelConfig)
+    assert mapped.timeout == 90.0
+    assert mapped.concurrency == 4
+    omitted = _to_api_model_config(_wire(pb.ApiModelConfig()))
+    assert omitted.timeout is None
+    assert omitted.concurrency is None
+
+
+@pytest.mark.asyncio
+async def test_model_config_fields_through_grpc():
+    config = _doclang_vlm_config()
+    config.model_spec.engine_overrides.append(
+        pb.EngineModelConfigEntry(
+            engine_type=pb.VLM_ENGINE_TYPE_TRANSFORMERS,
+            config=pb.EngineModelConfig(min_engine_version="5.23.0"),
+        )
+    )
+    config.model_spec.api_overrides.append(
+        pb.ApiModelConfigEntry(
+            engine_type=pb.VLM_ENGINE_TYPE_API,
+            config=pb.ApiModelConfig(timeout=180.0, concurrency=4),
+        )
+    )
+    options = await _convert(_vlm_options(config), _vlm_policy())
+    spec = options.vlm_pipeline_custom_config.model_spec
+    assert (
+        spec.engine_overrides[VlmEngineType.TRANSFORMERS].min_engine_version == "5.23.0"
+    )
+    api = spec.api_overrides[VlmEngineType.API]
+    assert api.timeout == 180.0
+    assert api.concurrency == 4
+
+
+# ---------------------------------------------------------------------------
+# Callback admission (DOCLING_SERVE_ENABLE_CALLBACKS, MAX_CALLBACKS_PER_REQUEST)
+# ---------------------------------------------------------------------------
+
+
+def _callback(i: int) -> pb.CallbackSpec:
+    return pb.CallbackSpec(url=f"https://hooks.example.com/done/{i}")
+
+
+def _rest_detail(n: int, policy) -> str:
+    """The REST detail for the same count, from the shared policy helper."""
+    with pytest.raises(HTTPException) as exc_info:
+        validate_callbacks([object()] * n, policy)
+    return exc_info.value.detail
+
+
+def test_default_settings_cap_is_five():
+    policy = build_service_policy(DoclingServeSettings())
+    assert policy.callbacks_enabled is True
+    assert policy.max_callbacks_per_request == 5
+
+
+@pytest.mark.asyncio
+async def test_convert_sixth_callback_rejected_at_default_cap():
+    policy = build_service_policy(DoclingServeSettings())
+    request = _file_convert_request()
+    request.request.callbacks.extend(_callback(i) for i in range(6))
+    async with _server_with(policy=policy) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ConvertSource(_wire(request))
+    assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert exc_info.value.details() == "Too many callbacks: 6 exceeds the maximum of 5."
+    assert exc_info.value.details() == _rest_detail(6, policy)
+
+
+@pytest.mark.asyncio
+async def test_convert_five_callbacks_accepted_at_default_cap():
+    policy = build_service_policy(DoclingServeSettings())
+    orchestrator = FakeOrchestrator()
+    request = _file_convert_request()
+    request.request.callbacks.extend(_callback(i) for i in range(5))
+    async with _server_with(policy=policy, orchestrator=orchestrator) as stub:
+        await stub.ConvertSource(_wire(request))
+    [call] = orchestrator.enqueue_kwargs
+    assert len(call["callbacks"]) == 5
+
+
+@pytest.mark.asyncio
+async def test_convert_async_respects_configured_cap():
+    policy = _policy(callbacks_enabled=True, max_callbacks_per_request=1)
+    request = docling_serve_pb2.ConvertSourceAsyncRequest(
+        request=_file_convert_request().request
+    )
+    request.request.callbacks.extend(_callback(i) for i in range(2))
+    async with _server_with(policy=policy) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ConvertSourceAsync(_wire(request))
+    assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert exc_info.value.details() == "Too many callbacks: 2 exceeds the maximum of 1."
+
+
+@pytest.mark.asyncio
+async def test_chunk_sixth_callback_rejected_at_default_cap():
+    policy = build_service_policy(DoclingServeSettings())
+    request = docling_serve_pb2.ChunkHybridSourceAsyncRequest(
+        request=_dummy_hybrid_request()
+    )
+    request.request.callbacks.extend(_callback(i) for i in range(6))
+    async with _server_with(policy=policy) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ChunkHybridSourceAsync(_wire(request))
+    assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert exc_info.value.details() == _rest_detail(6, policy)
+
+
+@pytest.mark.asyncio
+async def test_chunk_callbacks_rejected_when_disabled():
+    policy = _policy(callbacks_enabled=False)
+    request = docling_serve_pb2.ChunkHybridSourceAsyncRequest(
+        request=_dummy_hybrid_request()
+    )
+    request.request.callbacks.append(_callback(0))
+    async with _server_with(policy=policy) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ChunkHybridSourceAsync(_wire(request))
+    assert exc_info.value.details() == "Callbacks are disabled by server policy."
+
+
+@pytest.mark.asyncio
+async def test_disabled_wins_over_count_like_rest():
+    policy = _policy(callbacks_enabled=False, max_callbacks_per_request=1)
+    request = _file_convert_request()
+    request.request.callbacks.extend(_callback(i) for i in range(3))
+    async with _server_with(policy=policy) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ConvertSource(_wire(request))
+    assert exc_info.value.details() == "Callbacks are disabled by server policy."
+    assert exc_info.value.details() == _rest_detail(3, policy)
+
+
+@pytest.mark.asyncio
+async def test_batch_sixth_callback_rejected_at_default_cap():
+    policy = build_service_policy(DoclingServeSettings())
+    request = _batch_request(callbacks=[_callback(i) for i in range(6)])
+    async with _server_with(policy=policy) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ConvertSourceBatch(_wire(request))
+    assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert exc_info.value.details() == "Too many callbacks: 6 exceeds the maximum of 5."
+
+
+@pytest.mark.asyncio
+async def test_no_callbacks_is_never_rejected_when_disabled():
+    policy = _policy(callbacks_enabled=False)
+    orchestrator = FakeOrchestrator()
+    async with _server_with(policy=policy, orchestrator=orchestrator) as stub:
+        await stub.ConvertSource(_wire(_file_convert_request()))
+    assert len(orchestrator.enqueue_kwargs) == 1
