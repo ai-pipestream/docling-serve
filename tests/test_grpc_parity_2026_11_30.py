@@ -25,6 +25,7 @@ from docling.datamodel.pipeline_options import (
 from docling.datamodel.stage_model_specs import ApiModelConfig, EngineModelConfig
 from docling.datamodel.vlm_prompts import DocLangTask
 from docling.models.inference_engines.vlm.base import VlmEngineType
+from docling_jobkit.datamodel.task_meta import TaskStatus
 
 from docling_serve.grpc.gen.ai.docling.serve.v1 import (
     docling_serve_pb2,
@@ -590,3 +591,62 @@ async def test_no_callbacks_is_never_rejected_when_disabled():
     async with _server_with(policy=policy, orchestrator=orchestrator) as stub:
         await stub.ConvertSource(_wire(_file_convert_request()))
     assert len(orchestrator.enqueue_kwargs) == 1
+
+
+# ---------------------------------------------------------------------------
+# Schema validator (failed on the first full run: pdf_backend_options has no
+# field on ConvertDocumentsOptions)
+# ---------------------------------------------------------------------------
+
+
+def test_schema_validator_exempts_pdf_backend_options_by_name_only(caplog):
+    import logging
+
+    from docling.datamodel.service.options import ConvertDocumentsOptions
+
+    from docling_serve.grpc import schema_validator
+
+    assert "pdf_backend_options" not in ConvertDocumentsOptions.model_fields
+    assert "pdf_backend_options" in schema_validator._PROTO_ONLY_FIELD_NAMES
+    with caplog.at_level(logging.INFO):
+        schema_validator.validate_serve_types_schema()
+    assert "Serve fields in proto but not in Pydantic" not in caplog.text
+    assert "Serve fields in Pydantic but not in proto" not in caplog.text
+
+
+def test_schema_validator_walks_embed_render_dpi():
+    """TesseractCliOcrOptions is a validated pair, so the new field is compared."""
+    assert "embed_render_dpi" in TesseractCliOcrOptions.model_fields
+    assert "embed_render_dpi" in pb.TesseractCliOcrOptions.DESCRIPTOR.fields_by_name
+
+
+# ---------------------------------------------------------------------------
+# Sync wait budget (test_convert_source_sync_ocr hit it on the first full run)
+# ---------------------------------------------------------------------------
+
+
+class _NeverCompletes(FakeOrchestrator):
+    async def task_status(self, *, task_id: str, wait: float | None = None):
+        task = await super().task_status(task_id=task_id, wait=wait)
+        return task.model_copy(update={"task_status": TaskStatus.STARTED})
+
+
+@pytest.mark.asyncio
+async def test_sync_convert_past_max_sync_wait_is_deadline_exceeded(monkeypatch):
+    monkeypatch.setattr(docling_serve_settings, "max_sync_wait", 1)
+    monkeypatch.setattr(docling_serve_settings, "sync_poll_interval", 0.05)
+    async with _server_with(orchestrator=_NeverCompletes()) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ConvertSource(_wire(_file_convert_request()))
+    assert exc_info.value.code() == grpc.StatusCode.DEADLINE_EXCEEDED
+    assert exc_info.value.details() == (
+        "Conversion is taking too long. Increase DOCLING_SERVE_MAX_SYNC_WAIT."
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_convert_within_max_sync_wait_returns_document(monkeypatch):
+    monkeypatch.setattr(docling_serve_settings, "max_sync_wait", 30)
+    async with _server_with() as stub:
+        response = await stub.ConvertSource(_wire(_file_convert_request()))
+    assert response.response.HasField("document")
