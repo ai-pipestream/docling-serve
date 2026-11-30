@@ -650,3 +650,55 @@ async def test_sync_convert_within_max_sync_wait_returns_document(monkeypatch):
     async with _server_with() as stub:
         response = await stub.ConvertSource(_wire(_file_convert_request()))
     assert response.response.HasField("document")
+
+
+class _RestNeverCompletes:
+    """REST orchestrator stub: the task is accepted and never finishes."""
+
+    def __init__(self) -> None:
+        self.task = None
+
+    async def enqueue(self, **kwargs):
+        from docling_jobkit.datamodel.task import Task
+
+        self.task = Task.model_construct(
+            task_id="task-slow",
+            task_type=kwargs["task_type"],
+            sources=kwargs["sources"],
+            task_status=TaskStatus.STARTED,
+        )
+        return self.task
+
+    async def task_status(self, *, task_id: str, wait: float | None = None):
+        del task_id, wait
+        return self.task
+
+    async def get_queue_position(self, task_id: str):
+        del task_id
+        return 0
+
+
+@pytest.mark.asyncio
+async def test_rest_sync_convert_past_max_sync_wait_is_504(monkeypatch):
+    """REST twin of the gRPC timeout test (test_2-*-all-outputs hit 504 under load)."""
+    from unittest.mock import patch
+
+    from httpx import ASGITransport, AsyncClient
+
+    from docling_serve import app as app_module
+
+    orchestrator = _RestNeverCompletes()
+    monkeypatch.setattr(app_module.docling_serve_settings, "max_sync_wait", 1)
+    monkeypatch.setattr(app_module.docling_serve_settings, "sync_poll_interval", 0.05)
+    monkeypatch.setattr(app_module, "get_async_orchestrator", lambda: orchestrator)
+    with patch.object(app_module, "setup_otel_instrumentation"):
+        app = app_module.create_app()
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://app.io"
+    ) as client:
+        response = await client.post(
+            "/v1/convert/source",
+            json={"sources": [{"kind": "http", "url": "https://example.com/a.pdf"}]},
+        )
+    assert response.status_code == 504
+    assert "DOCLING_SERVE_MAX_SYNC_WAIT=1" in response.json()["detail"]
