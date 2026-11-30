@@ -1,0 +1,76 @@
+date: 2026-11-30
+host: krick (CPU only, HF_TOKEN unset, CUDA_VISIBLE_DEVICES empty)
+cwd: ~/grok-work/sync-1130/docling-serve (fresh clone of ai-pipestream/docling-serve)
+branch: sync/upstream-2026-11-30
+fork main before this sync: 8f97917
+upstream fetched (not pushed): docling-project/docling-serve main 0917fbe (v1.40.0 + 9 commits)
+merge commit: c202b91 (parents 8f97917, 0917fbe)
+author/committer: Kristian Rickert <krickert@gmail.com>
+tickets: ai-pipestream/gRParse #501 #502 #503 #504 #505 #510 (epic #326); #506 GetCapabilities out of scope
+
+commits on top of the merge:
+  e4fdfcc build: docling-slim 2.155.0, grpcio 1.86.0, docling-core fork 35c1d40; regenerate parity goldens
+  988d5bc fix(grpc): enforce max_callbacks_per_request on convert and chunk
+  f43050e feat(grpc): PdfBackendOptions, embed_render_dpi, DocLang options, Granite Docling v2 presets, model config fields
+  7264d3e docs: 2026-11-30 parity backlog and pydantic changelog, usage.md for slim 2.155.0
+  0821a26 fix(grpc): exempt pdf_backend_options in the serve schema validator, add tests
+  6b088c4 test(grpc): raise the sync wait budget for the CPU OCR test, cover the timeout path
+  4e74df6 test(rest): sync convert past max_sync_wait answers 504
+
+conflicts in the merge: pyproject.toml, tests/test_cli_subprocess_settings.py, uv.lock
+  pyproject: kept fork grpcio-tools and docling-jobkit entries, took upstream hypothesis
+  test_cli_subprocess_settings.py: union of imports (logging, os)
+  uv.lock: upstream file taken, then `uv lock` with the fork sources
+
+installed (Python 3.12.13, .venv from uv sync):
+  docling-slim 2.155.0 (pypi, latest release)   docling-parse 7.28.0
+  docling-core 2.108.0  git ai-pipestream/docling-core 35c1d402437483504412aadcd76ba8ca7bb57787
+  docling-jobkit 3.10.0 git ai-pipestream/docling-jobkit d4eb548 (unchanged; upstream jobkit 78fe832 needs no sync)
+  docling-serve 1.40.0  grpcio/grpcio-tools/grpcio-reflection 1.86.0  protobuf 7.36.2  pydantic 2.14.4
+
+proto changes (docling_serve_types.proto; stubs regenerated, GRPC_GENERATED_VERSION 1.86.0; buf lint + format clean):
+  PdfBackendOptions {optional string password = 1; optional bool enforce_same_font = 2; optional bool do_char_normalization = 3}
+  ConvertDocumentOptions.pdf_backend_options = 71
+  PictureDescription embed_render_dpi = 5
+  VlmConvertOptions.doclang = 8 (DocLangOptions {DocLangTaskSelection doclang_tasks = 1})
+  DocLangTaskSelection {repeated DocLangTask values = 1; repeated string values_raw = 2}
+  enum DocLangTask: DOC_LANG_TASK_UNSPECIFIED + 16 values (buf lint requires the DOC_LANG_TASK_ prefix)
+  VlmPipelinePreset 29, 30 (Granite Docling v2)
+  EngineModelConfig.min_engine_version = 6
+  ApiModelConfig.timeout = 2, concurrency = 3
+  all optional scalars mapped with HasField (presence kept)
+
+behaviour notes:
+  max_callbacks_per_request: gRPC policy check called only callbacks_enabled; requests over the
+    limit were accepted. Now calls policy.validate_callbacks. 2 tests fail without 988d5bc.
+  PdfBackendOptions: slim 2.155.0 ConvertDocumentsOptions and jobkit have no backend options input,
+    so nothing can be forwarded. Omitted or library default (True) values are accepted; password set
+    or a False value is rejected with INVALID_ARGUMENT and a clear message. Follow up on #502.
+  DocLang: values and values_raw are mutually exclusive; empty selection, unknown enum tag and unknown
+    raw name are rejected with INVALID_ARGUMENT.
+  slim 2.155.0 fields with no serve request field (zip limits, LaTeX macro limits,
+    Cluster.code_language) are not on the wire; listed in docs/grpc/parity_backlog.md.
+
+goldens: tests/goldens/docling_parity regenerated on 2.155.0 (texts 734 -> 738, VERSIONS.txt
+  docling/slim 2.155.0, serve 1.40.0). New guard test
+  test_versions_file_matches_installed_docling_slim_and_core.
+
+tests (scripts ../run-serve-a.sh and ../run-serve-b.sh; flags -p no:cacheprovider, --maxfail=0):
+  part A = whole suite minus the 8 live REST files
+    7264d3e  2 failed, 765 passed, 8 skipped (778 s)
+      1. test schema validator: pdf_backend_options reported as proto-only -> fixed 0821a26 + tests
+      2. tests/test_grpc_serve.py::test_convert_source_sync_ocr DEADLINE_EXCEEDED: 54 s alone on
+         slim 2.155.0 (40 s on 2.152.0) with krick at load average 40-60 from other workloads ->
+         per-test max_sync_wait 900 in 6b088c4, plus gRPC tests for past/within the sync wait
+    6b088c4  771 passed, 8 skipped, 0 failed (605 s)
+    4e74df6  772 passed, 8 skipped, 0 failed (1229 s, load average 58-66)   <- final code head
+    skips: 1 no API key, 7 TEST_REDIS_URL unset
+  part B = the 8 live REST files against `docling-serve run` on 127.0.0.1:5001
+    6b088c4, server default max_sync_wait 120: 2 failed, 8 passed
+      test_2-files-all-outputs, test_2-urls-all-outputs: HTTP 504, the 120 s sync wait ran out
+      under load average ~50. Not a code fault; REST 504 path now covered by 4e74df6.
+    6b088c4, server DOCLING_SERVE_MAX_SYNC_WAIT=290 (client timeout 300): 10 passed, 0 failed (1184 s)
+    4e74df6 only adds a part A test; part B code is unchanged from 6b088c4.
+  new file tests/test_grpc_parity_2026_11_30.py: 47 tests, every new field round-tripped through
+    a real grpc.aio server as protobuf, presence tests, DocLang empty-list rejection.
+  ruff check/format clean. ty: pre-existing pb2 unresolved-attribute diagnostics only.
