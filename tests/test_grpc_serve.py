@@ -173,11 +173,20 @@ async def test_convert_source_sync(grpc_stub):
 
 @pytest.mark.asyncio
 @pytest.mark.ocr
-async def test_convert_source_sync_ocr(grpc_stub):
+async def test_convert_source_sync_ocr(grpc_stub, monkeypatch):
     """Test ConvertSource RPC with OCR enabled.
 
     Skips if no supported OCR engine is installed.
+
+    This checks the OCR conversion, not the sync wait budget. On CPU the
+    2206.01062v1.pdf conversion took 40 s on slim 2.152.0 and 54 s on 2.155.0,
+    and passed the default 120 s DOCLING_SERVE_MAX_SYNC_WAIT under host load
+    on 2026-11-30. The budget is raised for this test only; the timeout path
+    is covered by test_sync_convert_past_max_sync_wait_is_deadline_exceeded.
     """
+    from docling_serve.settings import docling_serve_settings
+
+    monkeypatch.setattr(docling_serve_settings, "max_sync_wait", 900)
     ocr_engine = _available_ocr_engine()
     if ocr_engine is None:
         pytest.skip("No OCR engine installed (install easyocr or rapidocr extras).")

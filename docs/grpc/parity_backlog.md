@@ -9,6 +9,35 @@ Living checklist for the scheduled parity duty. Update when a sync arrives.
 - Always-on rule: `/work/.cursor/rules/docling-parity-duty.mdc`
 - gRParse note: `AGENTS.md` → Recurring parity duty
 
+## Status 2026-11-30 (serve 1.40.0 + main 0917fbe, slim 2.155.0, core 35c1d40, jobkit fork d4eb548)
+
+Source: weekly review 2026-11-30. Approved by Kristian the same day, with the
+latest docling (slim 2.155.0) instead of the 2.153.0 that upstream serve locks.
+Tickets: ai-pipestream/gRParse#501 to #508 and #510 under epic #326.
+
+| Track | State |
+| --- | --- |
+| docling-core | Fork main merged upstream `3638cd7` (22 commits after v2.108.0) in ai-pipestream/docling-core#10. Document proto unchanged. New `tests/test_proto_table_cell_offsets.py` pins int32 offsets and the #887 rejection of negative and inverted ranges. (#507) |
+| docling-serve | Merged upstream v1.40.0 plus 9 main commits through `0917fbe`. Lock: slim **2.155.0**, docling-parse 7.28.0, core git `35c1d40`, jobkit fork git `d4eb548` (3.10.0 plus the chunker failure fix; upstream jobkit has nothing newer), grpcio 1.86.0, protobuf 7.36.2. (#501) |
+| Callback admission | gRPC convert and chunk now use `policy.validate_callbacks`. Before this a gRPC request with more than `max_callbacks_per_request` callbacks was accepted. (#501) |
+| `PdfBackendOptions` | Field 71 with tags 1 to 3. Accepted only when omitted or equal to the library default. False or a password is INVALID_ARGUMENT, because serve's `ConvertDocumentsOptions` and jobkit cannot pass backend options to docling. Follow-up: a jobkit fork input if a client needs `do_char_normalization=false`. (#502) |
+| `embed_render_dpi` | `TesseractCliOcrOptions` tag 5. (#503) |
+| DocLang and Granite Docling v2 | `DocLangTask` (`DOC_LANG_TASK_*`), `DocLangTaskSelection`, `DocLangOptions`, `VlmConvertOptions.doclang = 8`, presets 29 and 30. (#504) |
+| Model spec holes | `EngineModelConfig.min_engine_version = 6`, `ApiModelConfig.timeout = 2`, `.concurrency = 3`. (#505) |
+| `GetCapabilities` | Still out of scope. When designed: `LimitsCapabilities.max_callbacks_per_request = 4`, `FeatureCapabilities.callbacks = 3`. (#506) |
+| docling-java | Merged upstream main (`5fca6bb`: compatibility table, setup-java 6.3.0). No library change. (#508) |
+| Not on the serve wire | `idle_unload_seconds`, `DocumentLimits` zip limits, LaTeX macro limits, `Cluster.code_language`, experimental layout-crop pipeline, `/v1/memory` API key. |
+
+### gRParse decisions for 2026-11-30
+
+| Feature | Decision | Notes |
+| --- | --- | --- |
+| `do_char_normalization` | Skip (documented) | gRParse does not call docling-parse `DecodeConfig`. gRParse field 71 is `RapidOcrOptions`. |
+| `embed_render_dpi` | Add | `TesseractCliOcrOptions.embed_render_dpi = 5`. The tesseract CLI arm stays UNIMPLEMENTED. |
+| DocLang types and presets | Add | Same types. Enum values copy serve, including the `DOC_LANG_TASK_` prefix. Preset enum at field 77. |
+| `DocItemLabel` TRACK | Renumber | `QUOTE = 34` is taken on the gRParse tip. TRACK takes 35 or higher (#389). |
+| Core behavior | File | Table offset rejection, WebVTT parse parity, dclx page alignment, Pages and Keynote typed cells. |
+
 ## Status 2026-11-02 (serve 1.38.2 + slim 2.145.0, core 2.105.0, jobkit 3.9.1)
 
 Merged upstream docling-serve `v1.38.2` (`9c058db`, `#746` dependency ranges). Package version is **1.38.2**. Lock pins **docling-slim 2.145.0** and **docling-jobkit 3.9.1**. There is no jobkit tag after v3.9.1, so later jobkit commits stay out of this lock.

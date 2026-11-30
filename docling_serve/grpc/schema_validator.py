@@ -478,6 +478,12 @@ _PROTO_ONLY_FIELD_NAMES: set[str] = {
     # Deprecated computed alias of OcrOptions.mode == FULL_PAGE. Not in
     # model_fields. The mapper still accepts an explicit true or false.
     "force_full_page_ocr",
+    # docling PdfBackendOptions (slim 2.153.0 do_char_normalization).
+    # ConvertDocumentsOptions has no backend options field and jobkit builds
+    # PdfFormatOption without backend_options, so the mapper accepts only
+    # omitted or library-default values and rejects the rest
+    # (mapping.validate_pdf_backend_options).
+    "pdf_backend_options",
 }
 
 # Wire form of Pydantic `extra="allow"` payloads on serve connector models

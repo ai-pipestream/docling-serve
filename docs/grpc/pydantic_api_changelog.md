@@ -305,3 +305,19 @@ upstream so the VLM extras resolve.
 | `force_full_page_ocr` deprecated alias of `mode == FULL_PAGE` | alias | engine | `OcrOptionsBase.force_full_page_ocr = 6`, optional bool. Not in `model_fields`. Both `mode` and this flag set is an error. |
 | `bitmap_area_threshold` removed from `OcrOptions` | removal | engine | Not a typed field. An unknown key can still ride `ocr_custom_config`. |
 | ASR option models and `GenerationStopper.is_valid_end` | not on the serve request | engine | No wire field. Recorded in `parity_backlog.md`. |
+
+## 2026-11-30: serve 1.40.0 + upstream main 0917fbe, slim 2.155.0, core pin 35c1d40, jobkit fork d4eb548
+
+| Change | Kind | Layer | Proto accommodation |
+| --- | --- | --- | --- |
+| docling-serve `v1.40.0` and 9 later main commits (through `0917fbe`) | merge | serve | Merged, not rebased. No new request field. |
+| `DoclingServeSettings.enable_callbacks`, `max_callbacks_per_request` (default 5) | additive setting | serve | No wire field. gRPC convert and chunk admission now call `policy.validate_callbacks`, the REST check, so text and order match (`Callbacks are disabled by server policy.`, then `Too many callbacks: N exceeds the maximum of M.`). Batch already used the shared validator. |
+| `DoclingServeSettings.idle_unload_seconds` | additive setting | serve | Process setting. No wire field. `ClearConverters` stays the explicit client action. |
+| `LimitsCapabilities.max_callbacks_per_request`, `FeatureCapabilities.callbacks` | additive response | serve REST | No `GetCapabilities` RPC yet (gRParse#506). |
+| `PdfBackendOptions.do_char_normalization: bool = True` (slim 2.153.0) | additive | engine | New `PdfBackendOptions` (`password = 1`, `enforce_same_font = 2`, `do_char_normalization = 3`, all optional) on `ConvertDocumentOptions.pdf_backend_options = 71`. Serve's `ConvertDocumentsOptions` and jobkit have no backend options input, so only the library default can take effect: omitted or default values are accepted, `false` or a password is rejected with INVALID_ARGUMENT. |
+| `TesseractCliOcrOptions.embed_render_dpi: bool = True` (slim 2.154.0) | additive | engine | `optional bool embed_render_dpi = 5`. Copied into `ocr_custom_config` only when set. |
+| `DocLangTask`, `DocLangOptions.tasks`, `VlmConvertOptions.doclang` (slim 2.155.0) | additive | engine | Enum `DocLangTask` (`DOC_LANG_TASK_*`, buf lint prefix for `DocLangTask`), 0 unspecified then the 16 docling values in order. `DocLangTaskSelection { repeated DocLangTask values = 1; repeated string values_raw = 2; }`, `DocLangOptions.doclang_tasks = 1`, `VlmConvertOptions.doclang = 8`. Omitted selection is `None` (full page). Present and empty, both lists set, an unknown tag, and an unknown raw name are rejected. |
+| Preset ids `granite_docling_v2_500m`, `granite_docling_v2_2b` | additive | engine | `VlmPipelinePreset` 29 and 30. Unknown ids stay on `vlm_pipeline_preset_raw` (30). |
+| `ApiModelConfig.timeout`, `.concurrency` (slim 2.155.0); `EngineModelConfig.min_engine_version` (older hole) | additive | engine | `ApiModelConfig.optional double timeout = 2`, `optional int32 concurrency = 3`; `EngineModelConfig.optional string min_engine_version = 6`. |
+| `DocumentLimits` zip limits, `LatexBackendOptions.max_macro_expansions` / `max_macro_expansion_chars`, `Cluster.code_language` | additive | engine | Not on the serve request model. Library defaults apply. No wire field. |
+| docling-core pin `35c1d402437483504412aadcd76ba8ca7bb57787` (core main after upstream `3638cd7`) | pin | core | Document proto unchanged. TableCell offsets stay int32; negative and inverted ranges are rejected on conversion. |

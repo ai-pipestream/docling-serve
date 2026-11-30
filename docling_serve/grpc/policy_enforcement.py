@@ -21,6 +21,7 @@ from docling_serve.policy import (
     _INLINE_SOURCE_KINDS,
     ServicePolicy,
     normalize_convert_options,
+    validate_callbacks,
     validate_convert_options,
     validate_source_kinds,
     validate_source_target_pairing,
@@ -55,8 +56,12 @@ def validate_request(
     except HTTPException as exc:
         return str(exc.detail)
 
-    if callbacks and not policy.callbacks_enabled:
-        return "Callbacks are disabled by server policy."
+    try:
+        # Same check, order and text as REST: disabled callbacks first, then
+        # DOCLING_SERVE_MAX_CALLBACKS_PER_REQUEST.
+        validate_callbacks(callbacks, policy)
+    except HTTPException as exc:
+        return str(exc.detail)
 
     if len(sources) > policy.max_sources_per_request:
         return (

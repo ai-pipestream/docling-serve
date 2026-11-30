@@ -10,6 +10,7 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.base_models import (
     InputFormat,
     OutputFormat,
@@ -19,6 +20,7 @@ from docling.datamodel.pipeline_options import (
     NUMBERING_KEYWORD_FAMILIES,
     NUMBERING_NUMERAL_SCHEMES,
     CodeFormulaVlmOptions,
+    DocLangOptions,
     HeadingHierarchyOptions,
     NemotronParseOptions,
     PdfBackend,
@@ -89,6 +91,7 @@ from docling.datamodel.vlm_engine_options import (
     VllmVlmEngineOptions,
 )
 from docling.datamodel.vlm_model_specs import VlmModelType
+from docling.datamodel.vlm_prompts import DocLangTask
 from docling.models.inference_engines.vlm.base import (
     BaseVlmEngineOptions,
     VlmEngineType,
@@ -676,6 +679,8 @@ def _to_engine_model_config(proto) -> EngineModelConfig:
         data["torch_dtype"] = torch_dtype
     if proto.extra_config:
         data["extra_config"] = _scalar_map_to_dict(proto.extra_config)
+    if proto.HasField("min_engine_version"):
+        data["min_engine_version"] = proto.min_engine_version
     return EngineModelConfig.model_validate(data)
 
 
@@ -683,6 +688,10 @@ def _to_api_model_config(proto) -> ApiModelConfig:
     data: dict = {}
     if proto.params:
         data["params"] = _scalar_map_to_dict(proto.params)
+    if proto.HasField("timeout"):
+        data["timeout"] = proto.timeout
+    if proto.HasField("concurrency"):
+        data["concurrency"] = proto.concurrency
     return ApiModelConfig.model_validate(data)
 
 
@@ -773,7 +782,89 @@ def _to_vlm_convert_options(proto) -> VlmConvertOptions:
         data["force_backend_text"] = proto.force_backend_text
     if proto.HasField("nemotron_parse"):
         data["nemotron_parse"] = _to_nemotron_parse_options(proto.nemotron_parse)
+    if proto.HasField("doclang"):
+        data["doclang"] = _to_doclang_options(proto.doclang)
     return VlmConvertOptions.model_validate(data)
+
+
+_DOCLANG_TASK_FROM_PROTO: dict[int, DocLangTask] = {
+    number: DocLangTask(name.removeprefix("DOC_LANG_TASK_").lower())
+    for name, number in docling_serve_types_pb2.DocLangTask.items()
+    if number != 0
+}
+
+
+def _to_doclang_tasks(selection) -> list[DocLangTask]:
+    """DocLangTaskSelection to DocLangOptions.tasks (never None, never empty).
+
+    values and values_raw are mutually exclusive. An unspecified or unknown
+    tag, and a raw name the installed docling does not know, are rejected.
+    """
+    values = list(selection.values)
+    raw = list(selection.values_raw)
+    if values and raw:
+        raise ValueError(
+            "doclang_tasks.values and doclang_tasks.values_raw are mutually exclusive"
+        )
+    if not values and not raw:
+        raise ValueError(
+            "doclang_tasks must name at least one task; omit doclang_tasks to "
+            "convert the full page"
+        )
+    tasks: list[DocLangTask] = []
+    for tag in values:
+        task = _DOCLANG_TASK_FROM_PROTO.get(tag)
+        if task is None:
+            raise ValueError(f"doclang_tasks.values tag {tag} is not a known task")
+        tasks.append(task)
+    for name in raw:
+        try:
+            tasks.append(DocLangTask(name))
+        except ValueError:
+            raise ValueError(
+                f"doclang_tasks.values_raw {name!r} is not a known DocLangTask"
+            ) from None
+    return tasks
+
+
+def _to_doclang_options(proto) -> DocLangOptions:
+    data: dict = {}
+    if proto.HasField("doclang_tasks"):
+        data["tasks"] = _to_doclang_tasks(proto.doclang_tasks)
+    return DocLangOptions.model_validate(data)
+
+
+# Library defaults of docling PdfBackendOptions. ConvertDocumentsOptions has no
+# backend options input, so only these values can take effect.
+_PDF_BACKEND_DEFAULTS: dict[str, object] = {
+    "enforce_same_font": PdfBackendOptions.model_fields["enforce_same_font"].default,
+    "do_char_normalization": PdfBackendOptions.model_fields[
+        "do_char_normalization"
+    ].default,
+}
+
+
+def validate_pdf_backend_options(proto) -> None:
+    """Reject PdfBackendOptions values the converter cannot apply.
+
+    docling-serve's ConvertDocumentsOptions and jobkit build PdfFormatOption
+    without backend_options, so docling always uses the PdfBackendOptions
+    defaults. Omitted fields and fields equal to the default are accepted.
+    Any other value raises instead of being ignored.
+    """
+    if proto.HasField("password"):
+        raise ValueError(
+            "pdf_backend_options.password cannot be applied: docling-serve "
+            "ConvertDocumentsOptions has no PDF backend options input"
+        )
+    for field, default in _PDF_BACKEND_DEFAULTS.items():
+        if proto.HasField(field) and getattr(proto, field) != default:
+            raise ValueError(
+                f"pdf_backend_options.{field}={str(getattr(proto, field)).lower()} "
+                "cannot be applied: docling-serve ConvertDocumentsOptions has no "
+                f"PDF backend options input (library default is "
+                f"{str(default).lower()})"
+            )
 
 
 def _to_nemotron_parse_options(proto) -> NemotronParseOptions:
@@ -1267,6 +1358,9 @@ def to_convert_options(  # noqa: C901
         val = _map_pdf_backend(proto_options.pdf_backend)
         if val is not None:
             data["pdf_backend"] = val
+
+    if proto_options.HasField("pdf_backend_options"):
+        validate_pdf_backend_options(proto_options.pdf_backend_options)
 
     if proto_options.HasField("table_mode"):
         val = _map_table_mode(proto_options.table_mode)

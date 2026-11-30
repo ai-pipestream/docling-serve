@@ -591,10 +591,17 @@ message EngineModelConfig {
   optional string torch_dtype_raw = 3;
   map<string, ScalarValue> extra_config = 4;
   optional TorchDtype torch_dtype = 5;
+  // Minimum engine package version, for example "5.23.0" for transformers.
+  optional string min_engine_version = 6;
 }
 
 message ApiModelConfig {
   map<string, ScalarValue> params = 1;
+  // docling >=2.155.0. Request timeout in seconds. Omitted keeps the engine
+  // default.
+  optional double timeout = 2;
+  // docling >=2.155.0. Concurrent requests. Omitted keeps the engine default.
+  optional int32 concurrency = 3;
 }
 
 message EngineModelConfigEntry {
@@ -636,6 +643,47 @@ message VlmConvertOptions {
   // Omitted fields keep NemotronParseOptions defaults (single pass, union
   // regions, crop batch 8).
   optional NemotronParseOptions nemotron_parse = 7;
+  // docling >=2.155.0. Page tasks for models with the doclang response
+  // format (Granite Docling v2). Omitted keeps DocLangOptions defaults
+  // (tasks None, full page).
+  optional DocLangOptions doclang = 8;
+}
+
+// DocLangTask mirrors docling's DocLangTask (docling >=2.155.0), same order.
+enum DocLangTask {
+  DOC_LANG_TASK_UNSPECIFIED = 0;
+  DOC_LANG_TASK_OCR = 1;
+  DOC_LANG_TASK_LAYOUT = 2;
+  DOC_LANG_TASK_TABLE = 3;
+  DOC_LANG_TASK_PICTURE = 4;
+  DOC_LANG_TASK_DETAILED = 5;
+  DOC_LANG_TASK_FORMULA = 6;
+  DOC_LANG_TASK_CODE = 7;
+  DOC_LANG_TASK_CAPTION = 8;
+  DOC_LANG_TASK_SECTION_HEADER = 9;
+  DOC_LANG_TASK_LIST = 10;
+  DOC_LANG_TASK_FOOTNOTE = 11;
+  DOC_LANG_TASK_PAGE_HEADER = 12;
+  DOC_LANG_TASK_PAGE_FOOTER = 13;
+  DOC_LANG_TASK_SMILES = 14;
+  DOC_LANG_TASK_CLASSIFICATION = 15;
+  DOC_LANG_TASK_DESCRIPTION = 16;
+}
+
+// DocLangTaskSelection is DocLangOptions.tasks when it is not None.
+// values and values_raw are mutually exclusive. values_raw carries task
+// names this enum does not have yet; a name the installed docling does not
+// know is rejected, never dropped. A present selection with both lists
+// empty is invalid (docling rejects an empty task list).
+message DocLangTaskSelection {
+  repeated DocLangTask values = 1;
+  repeated string values_raw = 2;
+}
+
+// DocLangOptions mirrors docling's DocLangOptions.
+message DocLangOptions {
+  // Omitted means tasks None: the model converts the full page.
+  optional DocLangTaskSelection doclang_tasks = 1;
 }
 
 // NemotronParsePasses mirrors NemotronParseOptions.passes.
@@ -863,6 +911,10 @@ message TesseractCliOcrOptions {
   optional string tesseract_cmd = 2;
   optional string path = 3;
   optional int32 psm = 4;
+  // docling >=2.154.0. Omitted keeps the library default (true): the image
+  // sent to the tesseract CLI carries 72 * scale DPI. Explicit false is sent
+  // as false.
+  optional bool embed_render_dpi = 5;
 }
 
 // RapidOcrOptions mirrors docling's RapidOcrOptions (kind "rapidocr").
@@ -922,7 +974,7 @@ message KserveV2OcrOptions {
   map<string, ScalarValue> request_parameters = 14;
 }
 
-// VlmPipelinePreset is VlmConvertOptions.list_preset_ids() on slim 2.150.0. The serve alias "default" is not a registry id and travels in vlm_pipeline_preset_raw.
+// VlmPipelinePreset is VlmConvertOptions.list_preset_ids() on slim 2.155.0. The serve alias "default" is not a registry id and travels in vlm_pipeline_preset_raw.
 enum VlmPipelinePreset {
   VLM_PIPELINE_PRESET_UNSPECIFIED = 0;
   VLM_PIPELINE_PRESET_SMOLDOCLING = 1;
@@ -953,6 +1005,8 @@ enum VlmPipelinePreset {
   VLM_PIPELINE_PRESET_UNLIMITED_OCR2_MLX = 26;
   VLM_PIPELINE_PRESET_DOTS_OCR = 27;
   VLM_PIPELINE_PRESET_DOTS_MOCR = 28;
+  VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_500M = 29;
+  VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_2B = 30;
 }
 
 // PictureDescriptionPreset is PictureDescriptionVlmEngineOptions.list_preset_ids().
@@ -1127,6 +1181,24 @@ message ConvertDocumentOptions {
   optional PictureClassificationPreset picture_classification_preset = 68;
   optional ChunkingPreset chunking_preset = 69;
   optional ChartExtractionPreset chart_extraction_preset = 70;
+  // docling >=2.153.0 PdfBackendOptions. See PdfBackendOptions for what this
+  // build can apply.
+  optional PdfBackendOptions pdf_backend_options = 71;
+}
+
+// PdfBackendOptions mirrors docling's PdfBackendOptions in field order.
+// docling-serve's ConvertDocumentsOptions (docling-slim 2.155.0) and jobkit
+// have no backend options input, so the converter always builds the library
+// default. Omitted fields keep that default. A field set to the library
+// default is accepted. A field set to anything else is rejected with
+// INVALID_ARGUMENT, because it cannot be applied.
+message PdfBackendOptions {
+  // SecretStr. Library default: no password.
+  optional string password = 1;
+  // Library default: true.
+  optional bool enforce_same_font = 2;
+  // docling >=2.153.0, docling-parse backends only. Library default: true.
+  optional bool do_char_normalization = 3;
 }
 
 // ============================================================================
