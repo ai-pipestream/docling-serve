@@ -835,47 +835,50 @@ def _to_doclang_options(proto) -> DocLangOptions:
     return DocLangOptions.model_validate(data)
 
 
-# Library defaults of docling PdfBackendOptions. ConvertDocumentsOptions has no
-# backend options input, so only these values can take effect.
-_PDF_BACKEND_DEFAULTS: dict[str, object] = {
-    "enforce_same_font": PdfBackendOptions.model_fields["enforce_same_font"].default,
-    "do_char_normalization": PdfBackendOptions.model_fields[
-        "do_char_normalization"
-    ].default,
-}
+_DOCLING_PARSE_ONLY_PDF_BACKEND_FIELDS: tuple[str, ...] = (
+    "enforce_same_font",
+    "do_char_normalization",
+)
 
 
-def validate_pdf_backend_options(
-    proto, pdf_backend: Optional[PdfBackend] = None
-) -> None:
-    """Reject PdfBackendOptions values the converter cannot apply.
+def to_pdf_backend_options(
+    proto_options: Optional[docling_serve_types_pb2.ConvertDocumentOptions],
+    *,
+    pdf_backend: Optional[PdfBackend] = None,
+) -> Optional[PdfBackendOptions]:
+    """Validate and map ConvertDocumentOptions.pdf_backend_options to PdfBackendOptions.
 
-    docling-serve's ConvertDocumentsOptions and jobkit build PdfFormatOption
-    without backend_options, so docling always uses the PdfBackendOptions
-    defaults. Omitted fields and fields equal to the default are accepted on
-    docling-parse backends. Non-docling-parse backends reject docling-parse
-    fields even when equal to the library default.
+    Returns ``None`` when omitted or when no scalar fields inside
+    ``pdf_backend_options`` are set. Non-docling-parse backends (``pypdfium2``)
+    reject explicit docling-parse-only fields even when equal to the library
+    default.
     """
-    if pdf_backend == PdfBackend.PYPDFIUM2:
-        for field in _PDF_BACKEND_DEFAULTS:
+    if proto_options is None or not proto_options.HasField("pdf_backend_options"):
+        return None
+    proto = proto_options.pdf_backend_options
+
+    effective_backend = pdf_backend
+    if effective_backend is None and proto_options.HasField("pdf_backend"):
+        effective_backend = _map_pdf_backend(proto_options.pdf_backend)
+
+    if effective_backend == PdfBackend.PYPDFIUM2:
+        for field in _DOCLING_PARSE_ONLY_PDF_BACKEND_FIELDS:
             if proto.HasField(field):
                 raise ValueError(
                     f"pdf_backend_options.{field} applies only to docling-parse "
                     "backends, not pypdfium2"
                 )
+
+    data: dict[str, object] = {}
     if proto.HasField("password"):
-        raise ValueError(
-            "pdf_backend_options.password cannot be applied: docling-serve "
-            "ConvertDocumentsOptions has no PDF backend options input"
-        )
-    for field, default in _PDF_BACKEND_DEFAULTS.items():
-        if proto.HasField(field) and getattr(proto, field) != default:
-            raise ValueError(
-                f"pdf_backend_options.{field}={str(getattr(proto, field)).lower()} "
-                "cannot be applied: docling-serve ConvertDocumentsOptions has no "
-                f"PDF backend options input (library default is "
-                f"{str(default).lower()})"
-            )
+        data["password"] = proto.password
+    for field in _DOCLING_PARSE_ONLY_PDF_BACKEND_FIELDS:
+        if proto.HasField(field):
+            data[field] = getattr(proto, field)
+
+    if not data:
+        return None
+    return PdfBackendOptions.model_validate(data)
 
 
 def _to_nemotron_parse_options(proto) -> NemotronParseOptions:
@@ -1371,9 +1374,9 @@ def to_convert_options(  # noqa: C901
             data["pdf_backend"] = val
 
     if proto_options.HasField("pdf_backend_options"):
-        validate_pdf_backend_options(
-            proto_options.pdf_backend_options,
-            pdf_backend=data.get("pdf_backend"),
+        to_pdf_backend_options(
+            proto_options,
+            pdf_backend=data.get("pdf_backend"),  # type: ignore[arg-type]
         )
 
     if proto_options.HasField("table_mode"):

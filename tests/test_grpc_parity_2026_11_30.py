@@ -25,7 +25,16 @@ from docling.datamodel.pipeline_options import (
 from docling.datamodel.stage_model_specs import ApiModelConfig, EngineModelConfig
 from docling.datamodel.vlm_prompts import DocLangTask
 from docling.models.inference_engines.vlm.base import VlmEngineType
+from docling_jobkit.convert.manager import (
+    DoclingConverterManager,
+    DoclingConverterManagerConfig,
+    _hash_pdf_format_option,
+)
 from docling_jobkit.datamodel.task_meta import TaskStatus
+from docling_jobkit.orchestrators.local.orchestrator import (
+    LocalOrchestrator,
+    LocalOrchestratorConfig,
+)
 
 from docling_serve.grpc.gen.ai.docling.serve.v1 import (
     docling_serve_pb2,
@@ -62,8 +71,8 @@ def _policy(**changes):
     return replace(build_service_policy(docling_serve_settings), **changes)
 
 
-async def _convert(options: pb.ConvertDocumentOptions, policy=None):
-    """Send ConvertSource with options; return the enqueued Pydantic options."""
+async def _convert_task(options: pb.ConvertDocumentOptions, policy=None):
+    """Send ConvertSource with options; return the enqueued Task."""
     orchestrator = FakeOrchestrator()
     request = _file_convert_request()
     request.request.options.CopyFrom(options)
@@ -71,7 +80,12 @@ async def _convert(options: pb.ConvertDocumentOptions, policy=None):
     async with _server_with(policy=policy, orchestrator=orchestrator) as stub:
         await stub.ConvertSource(request)
     assert len(orchestrator.enqueue_kwargs) == 1
-    return orchestrator.tasks["task-1"].convert_options
+    return orchestrator.tasks["task-1"]
+
+
+async def _convert(options: pb.ConvertDocumentOptions, policy=None):
+    """Send ConvertSource with options; return the enqueued Pydantic options."""
+    return (await _convert_task(options, policy=policy)).convert_options
 
 
 async def _convert_rejected(options: pb.ConvertDocumentOptions, policy=None) -> str:
@@ -171,53 +185,108 @@ def test_embed_render_dpi_presence_on_the_wire():
 
 
 @pytest.mark.asyncio
-async def test_pdf_backend_options_omitted_keeps_library_default():
-    options = await _convert(pb.ConvertDocumentOptions())
-    assert "pdf_backend_options" not in type(options).model_fields
-    # The converter builds the library default.
+async def test_pdf_backend_options_omitted_or_empty_leaves_task_none():
+    omitted_task = await _convert_task(pb.ConvertDocumentOptions())
+    assert "pdf_backend_options" not in type(omitted_task.convert_options).model_fields
+    assert omitted_task.pdf_backend_options is None
     assert PdfBackendOptions().do_char_normalization is True
     assert PdfBackendOptions().enforce_same_font is True
 
+    empty_task = await _convert_task(
+        pb.ConvertDocumentOptions(pdf_backend_options=pb.PdfBackendOptions())
+    )
+    assert empty_task.pdf_backend_options is None
+
 
 @pytest.mark.asyncio
-async def test_pdf_backend_options_set_to_library_default_is_accepted():
-    options = pb.ConvertDocumentOptions(
-        pdf_backend_options=pb.PdfBackendOptions(
-            enforce_same_font=True, do_char_normalization=True
+async def test_pdf_backend_options_set_to_library_default_forwards_values():
+    task = await _convert_task(
+        pb.ConvertDocumentOptions(
+            pdf_backend_options=pb.PdfBackendOptions(
+                enforce_same_font=True, do_char_normalization=True
+            )
         )
     )
-    await _convert(options)
-    empty = pb.ConvertDocumentOptions(pdf_backend_options=pb.PdfBackendOptions())
-    await _convert(empty)
+    assert task.pdf_backend_options is not None
+    assert task.pdf_backend_options.password is None
+    assert task.pdf_backend_options.enforce_same_font is True
+    assert task.pdf_backend_options.do_char_normalization is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "backend",
+    [
+        None,
+        pb.PDF_BACKEND_DOCLING_PARSE,
+        pb.PDF_BACKEND_THREADED_DOCLING_PARSE,
+        pb.PDF_BACKEND_PYPDFIUM2,
+    ],
+)
+async def test_pdf_backend_options_password_roundtrips_through_grpc_and_masks_repr(
+    backend,
+):
+    opts_kwargs: dict = {"pdf_backend_options": pb.PdfBackendOptions(password="s3cret")}
+    if backend is not None:
+        opts_kwargs["pdf_backend"] = backend
+    task = await _convert_task(pb.ConvertDocumentOptions(**opts_kwargs))
+    assert task.pdf_backend_options is not None
+    assert task.pdf_backend_options.password is not None
+    assert task.pdf_backend_options.password.get_secret_value() == "s3cret"
+    assert "s3cret" not in repr(task.pdf_backend_options)
+    assert "s3cret" not in str(task.pdf_backend_options)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "backend_fields",
+    [
+        {"enforce_same_font": False},
+        {"do_char_normalization": False},
+        {
+            "password": "s3cret",
+            "enforce_same_font": False,
+            "do_char_normalization": False,
+        },
+    ],
+)
+async def test_pdf_backend_options_non_default_roundtrips_to_format_option_and_hash(
+    backend_fields,
+):
+    task = await _convert_task(
+        pb.ConvertDocumentOptions(
+            pdf_backend_options=pb.PdfBackendOptions(**backend_fields)
+        )
+    )
+    assert task.pdf_backend_options is not None
+    for field, expected in backend_fields.items():
+        value = getattr(task.pdf_backend_options, field)
+        if field == "password":
+            assert value is not None and value.get_secret_value() == expected
+        else:
+            assert value is expected
+
+    manager = DoclingConverterManager(DoclingConverterManagerConfig())
+    default_fmt = manager.get_pdf_pipeline_opts(task.convert_options)
+    configured_fmt = manager.get_pdf_pipeline_opts(
+        task.convert_options,
+        pdf_backend_options=task.pdf_backend_options,
+    )
+    assert configured_fmt.backend_options == task.pdf_backend_options
+    assert _hash_pdf_format_option(configured_fmt) != _hash_pdf_format_option(
+        default_fmt
+    )
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("field", ["enforce_same_font", "do_char_normalization"])
-async def test_pdf_backend_options_false_is_rejected_not_ignored(field):
-    options = pb.ConvertDocumentOptions(
-        pdf_backend_options=pb.PdfBackendOptions(**{field: False})
-    )
-    detail = await _convert_rejected(options)
-    assert f"pdf_backend_options.{field}=false cannot be applied" in detail
-    assert "library default is true" in detail
-
-
-@pytest.mark.asyncio
-async def test_pdf_backend_options_password_is_rejected_not_ignored():
-    options = pb.ConvertDocumentOptions(
-        pdf_backend_options=pb.PdfBackendOptions(password="s3cret")
-    )
-    detail = await _convert_rejected(options)
-    assert "pdf_backend_options.password cannot be applied" in detail
-    assert "s3cret" not in detail
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("field", ["enforce_same_font", "do_char_normalization"])
-async def test_pdf_backend_options_docling_parse_fields_rejected_on_pypdfium2(field):
+@pytest.mark.parametrize("value", [True, False])
+async def test_pdf_backend_options_docling_parse_fields_rejected_on_pypdfium2(
+    field, value
+):
     options = pb.ConvertDocumentOptions(
         pdf_backend=pb.PDF_BACKEND_PYPDFIUM2,
-        pdf_backend_options=pb.PdfBackendOptions(**{field: True}),
+        pdf_backend_options=pb.PdfBackendOptions(**{field: value}),
     )
     detail = await _convert_rejected(options)
     assert (
@@ -227,21 +296,130 @@ async def test_pdf_backend_options_docling_parse_fields_rejected_on_pypdfium2(fi
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "backend",
-    [
-        pb.PDF_BACKEND_DOCLING_PARSE,
-        pb.PDF_BACKEND_THREADED_DOCLING_PARSE,
-    ],
-)
-async def test_pdf_backend_options_defaults_accepted_on_docling_parse(backend):
-    options = pb.ConvertDocumentOptions(
-        pdf_backend=backend,
-        pdf_backend_options=pb.PdfBackendOptions(
-            enforce_same_font=True, do_char_normalization=True
-        ),
+async def test_pdf_backend_options_chunk_and_batch_forward_to_task():
+    backend_proto = pb.PdfBackendOptions(
+        password="s3cret",
+        enforce_same_font=False,
+        do_char_normalization=False,
     )
-    await _convert(options)
+
+    hybrid_orchestrator = FakeOrchestrator()
+    hybrid_body = _dummy_hybrid_request()
+    hybrid_body.convert_options.pdf_backend_options.CopyFrom(backend_proto)
+    hybrid_req = docling_serve_pb2.ChunkHybridSourceAsyncRequest(request=hybrid_body)
+    async with _server_with(orchestrator=hybrid_orchestrator) as stub:
+        await stub.ChunkHybridSourceAsync(_wire(hybrid_req))
+    hybrid_task = hybrid_orchestrator.tasks["task-1"]
+    assert hybrid_task.pdf_backend_options is not None
+    assert hybrid_task.pdf_backend_options.password.get_secret_value() == "s3cret"
+    assert hybrid_task.pdf_backend_options.enforce_same_font is False
+    assert hybrid_task.pdf_backend_options.do_char_normalization is False
+
+    hier_orchestrator = FakeOrchestrator()
+    hier_req = docling_serve_pb2.ChunkHierarchicalSourceAsyncRequest(
+        request=docling_serve_types_pb2.HierarchicalChunkRequest(
+            sources=hybrid_body.sources,
+            convert_options=pb.ConvertDocumentOptions(
+                pdf_backend_options=backend_proto
+            ),
+        )
+    )
+    async with _server_with(orchestrator=hier_orchestrator) as stub:
+        await stub.ChunkHierarchicalSourceAsync(_wire(hier_req))
+    hier_task = hier_orchestrator.tasks["task-1"]
+    assert hier_task.pdf_backend_options is not None
+    assert hier_task.pdf_backend_options.enforce_same_font is False
+    assert hier_task.pdf_backend_options.do_char_normalization is False
+
+    batch_orchestrator = FakeOrchestrator()
+    batch_req = _batch_request(
+        options=pb.ConvertDocumentOptions(pdf_backend_options=backend_proto)
+    )
+    async with _server_with(orchestrator=batch_orchestrator) as stub:
+        await stub.ConvertSourceBatch(_wire(batch_req))
+    batch_task = batch_orchestrator.tasks["task-1"]
+    assert batch_task.pdf_backend_options is not None
+    assert batch_task.pdf_backend_options.password.get_secret_value() == "s3cret"
+    assert batch_task.pdf_backend_options.enforce_same_font is False
+    assert batch_task.pdf_backend_options.do_char_normalization is False
+
+
+@pytest.mark.asyncio
+async def test_pdf_backend_options_e2e_local_orchestrator_reaches_format_option(
+    tmp_path, monkeypatch
+):
+    from docling.datamodel.base_models import ConversionStatus
+    from docling_jobkit.datamodel.result import (
+        DoclingTaskResult,
+        ExportDocumentResponse,
+        ExportResult,
+    )
+
+    manager = DoclingConverterManager(DoclingConverterManagerConfig())
+    orchestrator = LocalOrchestrator(
+        config=LocalOrchestratorConfig(
+            num_workers=1,
+            shared_models=True,
+            scratch_dir=tmp_path,
+        ),
+        converter_manager=manager,
+    )
+    captured_format_options = []
+
+    def fake_convert_documents(
+        sources, options, headers=None, pdf_backend_options=None
+    ):
+        del sources, headers
+        captured_format_options.append(
+            manager.get_pdf_pipeline_opts(
+                options, pdf_backend_options=pdf_backend_options
+            )
+        )
+        return iter([])
+
+    monkeypatch.setattr(manager, "convert_documents", fake_convert_documents)
+
+    def fake_process_exportable_results(**kwargs):
+        del kwargs
+        return DoclingTaskResult(
+            result=ExportResult(
+                content=ExportDocumentResponse(filename="doc.md", md_content="ok"),
+                status=ConversionStatus.SUCCESS,
+            ),
+            processing_time=0.01,
+            num_converted=1,
+            num_succeeded=1,
+            num_failed=0,
+        )
+
+    monkeypatch.setattr(
+        "docling_jobkit.orchestrators.local.worker.process_exportable_results",
+        fake_process_exportable_results,
+    )
+    monkeypatch.setattr(docling_serve_settings, "single_use_results", False)
+    monkeypatch.setattr(docling_serve_settings, "sync_poll_interval", 0.01)
+
+    req = _file_convert_request()
+    req.request.options.CopyFrom(
+        pb.ConvertDocumentOptions(
+            pdf_backend_options=pb.PdfBackendOptions(
+                password="s3cret",
+                enforce_same_font=False,
+                do_char_normalization=False,
+            )
+        )
+    )
+    async with _server_with(orchestrator=orchestrator) as stub:
+        response = await stub.ConvertSource(_wire(req))
+
+    assert response.response.HasField("document")
+    assert len(captured_format_options) == 1
+    backend_opts = captured_format_options[0].backend_options
+    assert backend_opts is not None
+    assert backend_opts.password is not None
+    assert backend_opts.password.get_secret_value() == "s3cret"
+    assert backend_opts.enforce_same_font is False
+    assert backend_opts.do_char_normalization is False
 
 
 def _tesseract_cli_options(**fields) -> pb.ConvertDocumentOptions:

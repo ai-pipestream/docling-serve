@@ -1,0 +1,69 @@
+date: 2026-11-30
+host: krick (CPU only, HF_TOKEN unset, CUDA_VISIBLE_DEVICES empty, HIP_VISIBLE_DEVICES empty)
+cwd: /home/krickert/grok-work/sync-1130/docling-serve
+base origin/main (docling-serve): 88b2e79347f883659528afe5394220e943fe1931
+base origin/main (docling-jobkit): d4eb548c10212026e9336e87835aad1a116922e0
+merged docling-jobkit main: 461890bcc234dcf5cfcd2565fe8aa51ee5346fb8
+branch (docling-serve): feat/pdf-backend-options-521
+author/committer: Kristian Rickert <krickert@gmail.com>
+tickets: ai-pipestream/gRParse#521 (follow-up from #502, epic #326)
+
+pins:
+  docling-slim=2.155.0
+  docling-core=2.108.0 (git ai-pipestream/docling-core 35c1d402437483504412aadcd76ba8ca7bb57787)
+  docling-jobkit=3.10.0 (git ai-pipestream/docling-jobkit 461890bcc234dcf5cfcd2565fe8aa51ee5346fb8)
+  docling-serve=1.40.0
+
+changes verified:
+  - docling-jobkit (461890bcc234dcf5cfcd2565fe8aa51ee5346fb8):
+    * docling_jobkit/datamodel/task.py: added Task.pdf_backend_options: Optional[PdfBackendOptions] = None.
+    * docling_jobkit/convert/manager.py: updated _hash_pdf_format_option to serialize backend_options
+      (hashing password SecretStr with SHA-256), added _validate_pdf_backend_options rejecting
+      docling-parse-only flags (enforce_same_font=False, do_char_normalization=False) on PYPDFIUM2,
+      and forwarded pdf_backend_options into PdfFormatOption.backend_options in get_pdf_pipeline_opts
+      and convert_documents.
+    * Orchestrators and workers: forwarded pdf_backend_options through BaseOrchestrator.enqueue,
+      LocalOrchestrator, AsyncLocalWorker, RQOrchestrator, rq/worker.py, RayOrchestrator,
+      SliceConvertRequest, and ray/serve_deployment.py.
+    * tests/test_pdf_backend_options.py: unit and local-worker pass-through tests.
+  - docling-serve:
+    * pyproject.toml and uv.lock: pinned docling-jobkit to 461890bcc234dcf5cfcd2565fe8aa51ee5346fb8.
+    * docling_serve/grpc/mapping.py: replaced validate_pdf_backend_options with to_pdf_backend_options
+      to build typed PdfBackendOptions from ConvertDocumentOptions.pdf_backend_options while
+      continuing to reject docling-parse-only fields on PDF_BACKEND_PYPDFIUM2.
+    * docling_serve/grpc/server.py: wired pdf_backend_options through _PreparedRequest, build_convert,
+      build_chunk, _enqueue, and ConvertSourceBatch.
+    * tests/test_grpc_service_fake.py & tests/test_grpc_parity_2026_11_30.py: added gRPC round-trip
+      tests for password (with SecretStr masking check), enforce_same_font=False,
+      do_char_normalization=False, PYPDFIUM2 rejection, chunk/batch forwarding, and end-to-end
+      LocalOrchestrator -> DoclingConverterManager.get_pdf_pipeline_opts pass-through.
+
+commands and results:
+  docling-jobkit (/home/krickert/grok-work/sync-1130/docling-jobkit):
+  1) unset HF_TOKEN && CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES= uv run --no-sync ruff check ...
+     -> All checks passed!
+  2) unset HF_TOKEN && CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES= uv run --no-sync ruff format --check ...
+     -> 11 files already formatted
+  3) unset HF_TOKEN && CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES= uv run --no-sync ty check tests/test_pdf_backend_options.py
+     -> All checks passed!
+  4) unset HF_TOKEN && CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES= uv run --no-sync pytest -q -p no:cacheprovider \
+       tests/test_pdf_backend_options.py tests/test_converter_manager.py tests/test_convert_options.py \
+       tests/test_options.py tests/test_pipeline_options_translation.py tests/test_ray_converter_units.py \
+       tests/test_rq_orchestrator_config.py
+     -> 148 passed, 1 skipped (pre-existing docling version skip) in 23.31s
+
+  docling-serve (/home/krickert/grok-work/sync-1130/docling-serve):
+  1) .venv/bin/python scripts/buf_check.py
+     -> buf lint and buf format checks passed.
+  2) .venv/bin/ruff check docling_serve/grpc/mapping.py docling_serve/grpc/server.py \
+       docling_serve/grpc/schema_validator.py tests/test_grpc_parity_2026_11_30.py
+     -> All checks passed!
+  3) .venv/bin/ruff format --check docling_serve/grpc/mapping.py docling_serve/grpc/server.py \
+       docling_serve/grpc/schema_validator.py tests/test_grpc_service_fake.py tests/test_grpc_parity_2026_11_30.py
+     -> 5 files already formatted
+  4) unset HF_TOKEN && CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES= .venv/bin/pytest -q -p no:cacheprovider \
+       tests/test_grpc_parity_2026_11_30.py tests/test_grpc_service_fake.py \
+       tests/test_schema_validator.py tests/test_grpc_parity_fixture_goldens.py \
+       tests/test_grpc_mapping.py tests/test_grpc_schema_walk_parity.py \
+       tests/test_grpc_tracks_roundtrip.py tests/test_callback_policy.py
+     -> 263 passed in 26.68s
