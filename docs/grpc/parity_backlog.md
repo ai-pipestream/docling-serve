@@ -29,7 +29,7 @@ Tickets under ai-pipestream/gRParse#326: #501 to #519, #389 (tracks updated to
 | `embed_render_dpi` | `TesseractCliOcrOptions` tag 5. (#503) |
 | DocLang and Granite Docling v2 | `DocLangTask` (`DOC_LANG_TASK_*`), `DocLangTaskSelection`, `DocLangOptions`, `VlmConvertOptions.doclang = 8`, presets 29 and 30. (#504) |
 | Model spec holes | `EngineModelConfig.min_engine_version = 6`, `ApiModelConfig.timeout = 2`, `.concurrency = 3`. (#505) |
-| `GetCapabilities` | Planned design: `LimitsCapabilities.max_callbacks_per_request = 4`, `FeatureCapabilities.callbacks = 3`. (#506) |
+| `GetCapabilities` | Implemented: `GetCapabilitiesRequest` / `GetCapabilitiesResponse` wrapping typed `CapabilitiesResponse` (fields 1..9), `PresetSource`, `PresetInfo`, `StageCapabilities`, `TargetCapabilities`, `PipelineCapabilities`, `LimitsCapabilities` (`max_callbacks_per_request = 4`, `optional int32 max_num_pages = 5`, `optional int64 max_file_size = 6`), `FeatureCapabilities` (`callbacks = 3`, `websocket = 4`). Registered in `schema_validator.py`. (#506) |
 | docling-java | Merged upstream main (`5fca6bb`: compatibility table, setup-java 6.3.0) in ai-pipestream/docling-java#4. No library change. (#508) |
 | Forgejo CI & grPOIc | Fixed weekly parity script CI reporting and archived `grPOIc` handling. (#509) |
 | gRParse cycle work | #511 (`embed_render_dpi = 5`), #512 (DocLang + presets at field 77), #513 (grpc-vlm-convert forward), #514 (`TableCell` offset checks), #515 (WebVTT + grpc-markup #18 review), #516 (`.dclx` archive alignment), #517 (Pages/Keynote `TableCell.value`), #518 (Markdown/HTML/DocLang/chunker vs 3638cd7), #519 (documented skips), #389 (`DOC_ITEM_LABEL_TRACK = 35` after `QUOTE = 34`). |

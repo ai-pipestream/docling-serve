@@ -167,6 +167,28 @@ ALLOWED_COERCIONS: dict[str, tuple[str, str]] = {
     # MediaMimetype on the core document proto. The core converter maps it.
     "tracks.audio.mimetype": ("string", "enum:MediaMimetype"),
     "tracks.video.mimetype": ("string", "enum:MediaMimetype"),
+    # CapabilitiesResponse types closed sets as proto enums even where REST
+    # models still use str / list[str] / Literal[...].
+    "PresetInfo.source": ("string", "enum:PresetSource"),
+    "**.presets.source": ("string", "enum:PresetSource"),
+    "CapabilitiesResponse.output_formats": (
+        "list<string>",
+        "list<enum:OutputFormat>",
+    ),
+    "CapabilitiesResponse.image_export_modes": (
+        "list<string>",
+        "list<enum:ImageRefMode>",
+    ),
+    "PipelineCapabilities.allowed": (
+        "list<string>",
+        "list<enum:ProcessingPipeline>",
+    ),
+    "CapabilitiesResponse.pipelines.allowed": (
+        "list<string>",
+        "list<enum:ProcessingPipeline>",
+    ),
+    "PipelineCapabilities.default": ("string", "enum:ProcessingPipeline"),
+    "CapabilitiesResponse.pipelines.default": ("string", "enum:ProcessingPipeline"),
 }
 
 # Pydantic models whose proto counterpart carries a different message name.
@@ -1485,6 +1507,15 @@ def validate_serve_types_schema() -> None:
     )
     from docling.datamodel.service.tasks import TaskProcessingMeta
 
+    from docling_serve.capabilities import (
+        CapabilitiesResponse,
+        FeatureCapabilities,
+        LimitsCapabilities,
+        PipelineCapabilities,
+        PresetInfo,
+        StageCapabilities,
+        TargetCapabilities,
+    )
     from docling_serve.policy import ALL_SOURCE_TYPES, ALL_TARGET_TYPES
 
     from .gen.ai.docling.serve.v1 import docling_serve_types_pb2 as pb2
@@ -1545,6 +1576,14 @@ def validate_serve_types_schema() -> None:
         (DocumentCompletedItem, "DocumentCompletedItem"),
         (ProgressDocumentCompleted, "ProgressDocumentCompleted"),
         (ProgressTaskCompleted, "ProgressTaskCompleted"),
+        # Capabilities response
+        (PresetInfo, "PresetInfo"),
+        (StageCapabilities, "StageCapabilities"),
+        (TargetCapabilities, "TargetCapabilities"),
+        (PipelineCapabilities, "PipelineCapabilities"),
+        (LimitsCapabilities, "LimitsCapabilities"),
+        (FeatureCapabilities, "FeatureCapabilities"),
+        (CapabilitiesResponse, "CapabilitiesResponse"),
     ]
 
     # Every concrete OcrOptions subclass is walked. A field slim adds later

@@ -5,7 +5,7 @@ import importlib.metadata
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 
 import grpc
 from fastapi import HTTPException
@@ -33,6 +33,8 @@ from docling_jobkit.orchestrators.base_orchestrator import (
     TaskNotFoundError,
 )
 
+from docling_serve.capabilities import build_capabilities
+from docling_serve.helper_functions import DOCLING_VERSIONS
 from docling_serve.orchestrator_factory import get_async_orchestrator
 from docling_serve.policy import (
     ServicePolicy,
@@ -42,7 +44,7 @@ from docling_serve.policy import (
     validate_batch_convert_request,
 )
 from docling_serve.public_errors import build_public_http_detail
-from docling_serve.settings import docling_serve_settings
+from docling_serve.settings import DoclingServeSettings, docling_serve_settings
 
 from .gen.ai.docling.serve.v1 import (
     docling_serve_pb2,
@@ -51,6 +53,7 @@ from .gen.ai.docling.serve.v1 import (
 )
 from .mapping import (
     UnexpectedResultType,
+    capabilities_to_proto,
     caption_placement_from_options,
     clear_response_to_proto,
     requested_output_formats,
@@ -103,9 +106,16 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         self,
         orchestrator: Optional[BaseOrchestrator] = None,
         policy: Optional[ServicePolicy] = None,
+        *,
+        settings: Optional[DoclingServeSettings] = None,
+        versions: Optional[dict[str, str]] = None,
+        converter_manager: Any = None,
     ) -> None:
+        self._settings = settings or docling_serve_settings
         self._orchestrator = orchestrator or get_async_orchestrator()
-        self._policy = policy or build_service_policy(docling_serve_settings)
+        self._policy = policy or build_service_policy(self._settings)
+        self._versions = DOCLING_VERSIONS if versions is None else versions
+        self._converter_manager = converter_manager
         self._queue_task: Optional[asyncio.Task] = None
         self._queue_lock = asyncio.Lock()
         self._requested_formats: dict[str, set[OutputFormat]] = {}
@@ -501,6 +511,27 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         except importlib.metadata.PackageNotFoundError:
             version = "0.0.0"
         return docling_serve_pb2.HealthResponse(status="ok", version=version)
+
+    async def GetCapabilities(
+        self,
+        request: docling_serve_pb2.GetCapabilitiesRequest,
+        context: grpc.aio.ServicerContext,
+    ) -> docling_serve_pb2.GetCapabilitiesResponse:
+        del request
+        if not self._settings.enable_capabilities_endpoint:
+            await context.abort(
+                grpc.StatusCode.UNIMPLEMENTED,
+                "Capabilities endpoint is disabled by server settings.",
+            )
+        caps = build_capabilities(
+            settings=self._settings,
+            policy=self._policy,
+            versions=self._versions,
+            manager=self._converter_manager,
+        )
+        return docling_serve_pb2.GetCapabilitiesResponse(
+            capabilities=capabilities_to_proto(caps)
+        )
 
     async def ConvertSource(
         self,
