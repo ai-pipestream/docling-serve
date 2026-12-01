@@ -1187,11 +1187,10 @@ message ConvertDocumentOptions {
 }
 
 // PdfBackendOptions mirrors docling's PdfBackendOptions in field order.
-// docling-serve's ConvertDocumentsOptions (docling-slim 2.155.0) and jobkit
-// have no backend options input, so the converter always builds the library
-// default. Omitted fields keep that default. A field set to the library
-// default is accepted. A field set to anything else is rejected with
-// INVALID_ARGUMENT, because it cannot be applied.
+// Set fields are mapped into a typed PdfBackendOptions instance and forwarded
+// through docling-jobkit onto PdfFormatOption.backend_options. Omitted fields
+// keep the library defaults. On PDF_BACKEND_PYPDFIUM2, setting
+// enforce_same_font or do_char_normalization is rejected with INVALID_ARGUMENT.
 message PdfBackendOptions {
   // SecretStr. Library default: no password.
   optional string password = 1;

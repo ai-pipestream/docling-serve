@@ -10,6 +10,7 @@ from typing import Any, Optional
 import grpc
 from fastapi import HTTPException
 
+from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.base_models import OutputFormat
 from docling.datamodel.service.responses import (
     FailureCategory,
@@ -66,6 +67,7 @@ from .mapping import (
     to_convert_options,
     to_hierarchical_chunk_options,
     to_hybrid_chunk_options,
+    to_pdf_backend_options,
     to_task_sources,
     to_task_target,
     validate_target_document_version,
@@ -99,6 +101,7 @@ class _PreparedRequest:
         default_factory=ChunkingExportOptions
     )
     target_document_version: Optional[str] = None
+    pdf_backend_options: Optional[PdfBackendOptions] = None
 
 
 class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer):
@@ -234,6 +237,9 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
                 if body.HasField("target_document_version")
                 else None
             )
+            pdf_backend_options = to_pdf_backend_options(
+                options_proto, pdf_backend=options.pdf_backend
+            )
         except ValueError as exc:
             raise RequestRejected(str(exc)) from exc
         return _PreparedRequest(
@@ -244,6 +250,7 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
             requested_formats=requested_formats,
             caption_placement=caption_placement,
             target_document_version=target_document_version,
+            pdf_backend_options=pdf_backend_options,
         )
 
     def build_chunk(self, body, *, hybrid: bool) -> _PreparedRequest:
@@ -273,6 +280,9 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         )
         try:
             caption_placement = caption_placement_from_options(options_proto)
+            pdf_backend_options = to_pdf_backend_options(
+                options_proto, pdf_backend=options.pdf_backend
+            )
         except ValueError as exc:
             raise RequestRejected(str(exc)) from exc
         return _PreparedRequest(
@@ -284,6 +294,7 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
             caption_placement=caption_placement,
             chunking_options=chunking_options,
             chunking_export_options=export_options,
+            pdf_backend_options=pdf_backend_options,
         )
 
     async def _prepare_convert(
@@ -324,6 +335,8 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
             kwargs["chunking_export_options"] = prepared.chunking_export_options
         if prepared.target_document_version:
             kwargs["target_document_version"] = prepared.target_document_version
+        if prepared.pdf_backend_options is not None:
+            kwargs["pdf_backend_options"] = prepared.pdf_backend_options
         return await self._orchestrator.enqueue(**kwargs)
 
     async def _wait_task_complete(self, task_id: str) -> bool:
@@ -642,6 +655,9 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         )
         try:
             caption_placement = caption_placement_from_options(options_proto)
+            pdf_backend_options = to_pdf_backend_options(
+                options_proto, pdf_backend=batch.options.pdf_backend
+            )
         except ValueError as exc:
             await self._abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
             return empty
@@ -655,6 +671,8 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         }
         if target_document_version:
             enqueue_kwargs["target_document_version"] = target_document_version
+        if pdf_backend_options is not None:
+            enqueue_kwargs["pdf_backend_options"] = pdf_backend_options
         task = await self._orchestrator.enqueue(**enqueue_kwargs)
         position = await self._orchestrator.get_queue_position(task_id=task.task_id)
         self._requested_formats[task.task_id] = requested_output_formats(options_proto)

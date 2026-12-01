@@ -107,6 +107,7 @@ class FakeOrchestrator:
             target=target,
             targets=targets,
             convert_options=convert_options,
+            pdf_backend_options=kwargs.get("pdf_backend_options"),
             callbacks=callbacks or [],
             target_document_version=kwargs.get("target_document_version"),
         )
