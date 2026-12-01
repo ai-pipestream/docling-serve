@@ -321,3 +321,11 @@ upstream so the VLM extras resolve.
 | `ApiModelConfig.timeout`, `.concurrency` (slim 2.155.0); `EngineModelConfig.min_engine_version` (older hole) | additive | engine | `ApiModelConfig.optional double timeout = 2`, `optional int32 concurrency = 3`; `EngineModelConfig.optional string min_engine_version = 6`. |
 | `DocumentLimits` zip limits, `LatexBackendOptions.max_macro_expansions` / `max_macro_expansion_chars`, `Cluster.code_language` | additive | engine | Not on the serve request model. Library defaults apply. No wire field. |
 | docling-core pin `35c1d402437483504412aadcd76ba8ca7bb57787` (core main after upstream `3638cd7`) | pin | core | Document proto unchanged. TableCell offsets stay int32; negative and inverted ranges are rejected on conversion. |
+
+## 2026-12-01: serve 1.41.0 (`c70f4d5`), core pin `4ee71e3` (2.109.0), slim 2.155.0, jobkit fork `461890b`
+
+| Change | Kind | Layer | Proto accommodation |
+| --- | --- | --- | --- |
+| docling-serve `v1.41.0` (`#769` ROCm 10.1 gfx1151, `#802` Granite-Docling v2 default VLM preset, release bump) | merge | serve | Merged, not rebased. No new proto fields or enums (`VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_500M = 29` and `DocLangOptions` were already mapped). |
+| `DoclingServeSettings.default_vlm_preset` changed from `granite_docling` to `granite_docling_v2_500m` (`#802`) | default setting change | serve | Flows automatically through `GetCapabilities` (`stages["vlm_pipeline"].default` and the `"default"` preset display name). No wire change. |
+| docling-core pin `4ee71e34d05b0c45e2f029b0b17bbe731271d65e` (`v2.109.0`) | pin | core | Document proto unchanged. Chunker tokenizer `artifacts_path`, DocLang empty heading fix (`#1092`), WebVTT misnested end-tag fix (`#1079`). |

@@ -215,8 +215,10 @@ async def test_get_capabilities_versions_pipelines_stages_and_presets_typed():
 
     vlm_stage = caps.stages["vlm_pipeline"]
     assert not vlm_stage.HasField("custom_config_option")
+    assert vlm_stage.default == "granite_docling_v2_500m"
     presets_by_id = {p.id: p for p in vlm_stage.presets}
     assert presets_by_id["default"].source == pb.PRESET_SOURCE_DEFAULT
+    assert presets_by_id["default"].name == "Server default (granite_docling_v2_500m)"
     assert presets_by_id["granite_docling_v2_500m"].source == pb.PRESET_SOURCE_DOCLING
     assert presets_by_id["custom_vlm"].source == pb.PRESET_SOURCE_CUSTOM
     assert presets_by_id["custom_vlm"].name == "custom_vlm"
