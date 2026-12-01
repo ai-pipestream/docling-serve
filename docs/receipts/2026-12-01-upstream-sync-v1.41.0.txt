@@ -1,0 +1,58 @@
+date: 2026-12-01
+host: krick (CPU only, HF_TOKEN unset, CUDA_VISIBLE_DEVICES empty, HIP_VISIBLE_DEVICES empty)
+cwd: /work/worktrees/docling-serve-sync-2026-12-01
+branch: sync/upstream-2026-12-01
+fork main before this sync: 8370ff94f06614d7612bc1f847e8e7f112882f77
+upstream merged (fetched, not pushed): docling-project/docling-serve main c70f4d5fa6971fe64be7988c767c386b198ba000 (v1.41.0)
+merge-base before this sync: 0917fbe2f0049d41c9f21c51a97d827e70f64ad7
+merge commit: 70c35e794676ca4689239beb31516c1b30d591b2 (parents 8370ff9, c70f4d5)
+author/committer: Kristian Rickert <krickert@gmail.com>
+
+upstream commits merged (0917fbe..c70f4d5):
+  72f3312 feat(rocm): add ROCm 10.1 gfx1151 packaging and container targets (#769)
+  4ad9420 feat: update deps for Granite-Docling v2 and make it the default VLM preset (#802)
+  c70f4d5 chore: bump version to 1.41.0 [skip ci]
+
+conflicts in the merge: Makefile, tests/test_config_file_loading.py, uv.lock
+  Makefile: kept both upstream rocm101-gfx1151 targets and fork test-grpc-* targets
+  tests/test_config_file_loading.py: kept fork fail-fast tests (raises FileNotFoundError / RuntimeError)
+  pyproject.toml: kept upstream version 1.41.0, rocm101-gfx1151 group/index, and fork gRPC deps/jobkit rev 461890b; bumped docling-core pin to 4ee71e34d05b0c45e2f029b0b17bbe731271d65e (v2.109.0)
+  uv.lock: took upstream file, then `uv lock` and `uv sync --group cpu --no-group pypi`
+
+installed (Python 3.12.13, .venv from uv sync --group cpu --no-group pypi):
+  docling-slim 2.155.0 (pypi)
+  docling-core 2.109.0 (git ai-pipestream/docling-core 4ee71e34d05b0c45e2f029b0b17bbe731271d65e)
+  docling-jobkit 3.10.0 (git ai-pipestream/docling-jobkit 461890bcc234dcf5cfcd2565fe8aa51ee5346fb8)
+  docling-serve 1.41.0
+  grpcio / grpcio-tools / grpcio-reflection 1.86.0, protobuf 7.36.2, pydantic 2.14.4
+
+proto and codegen:
+  No proto changes in v1.41.0 (Granite-Docling v2 presets 29/30 and DocLangOptions already mapped).
+  DoclingServeSettings.default_vlm_preset changed upstream from "granite_docling" to "granite_docling_v2_500m".
+  `uv run --no-sync python scripts/gen_grpc.py`: stubs unchanged.
+  `uv run --no-sync python scripts/buf_check.py`: buf lint and buf format checks passed.
+  `uv run --no-sync python scripts/regen_grpc_parity_goldens.py`: updated tests/goldens/docling_parity/VERSIONS.txt (docling-core=2.109.0, docling-serve=1.41.0); .pb and .textproto goldens unchanged.
+
+follow-up changes:
+  tests/test_grpc_capabilities.py: assert default GetCapabilities vlm_pipeline stage default == "granite_docling_v2_500m" and default preset name == "Server default (granite_docling_v2_500m)"
+  docs/grpc/pydantic_api_changelog.md: recorded 2026-12-01 serve 1.41.0 / core 2.109.0 sync
+
+tests (env -u HF_TOKEN CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES=):
+  uv run --no-sync pytest \
+    tests/test_schema_validator.py tests/test_grpc_mapping.py \
+    tests/test_docling_document_converter.py tests/test_grpc_service_fake.py \
+    tests/test_field_items_conversion.py tests/test_grpc_capabilities.py \
+    tests/test_grpc_parity_fixture_goldens.py tests/test_env_parsing.py \
+    tests/test_config_file_loading.py -q -p no:cacheprovider --maxfail=0
+  -> 260 passed, 0 failed in 44.80s
+
+  uv run --no-sync pytest -m unit -k grpc -q -p no:cacheprovider --maxfail=0
+  -> 206 passed, 604 deselected, 0 failed in 62.49s
+
+  First integration run (default 120 s max_sync_wait, host load average ~101):
+  uv run --no-sync pytest -m "integration and not ocr" -k grpc -rs -q -p no:cacheprovider --maxfail=0
+  -> 5 passed, 1 failed (test_chunk_hybrid_source_sync DEADLINE_EXCEEDED after 118.39 s CPU PDF convert), 1 skipped (test_api_key_validation: API key not configured)
+
+  Re-run with DOCLING_SERVE_MAX_SYNC_WAIT=300:
+  DOCLING_SERVE_MAX_SYNC_WAIT=300 uv run --no-sync pytest -m "integration and not ocr" -k grpc -rs -q -p no:cacheprovider --maxfail=0
+  -> 6 passed, 1 skipped (test_api_key_validation: API key not configured), 0 failed in 347.21s
