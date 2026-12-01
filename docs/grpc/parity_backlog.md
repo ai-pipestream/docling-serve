@@ -13,30 +13,41 @@ Living checklist for the scheduled parity duty. Update when a sync arrives.
 
 Source: weekly review 2026-11-30. Approved by Kristian the same day, with the
 latest docling (slim 2.155.0) instead of the 2.153.0 that upstream serve locks.
-Tickets: ai-pipestream/gRParse#501 to #508 and #510 under epic #326.
+Review starting fork tips: serve `8f97917` (behind `0917fbe`: v1.40.0 + 9),
+core `be06464` (behind `3638cd7`: 22 unreleased), jobkit `d4eb548` (ahead 2
+for chunker-failure fix; current with upstream), java behind 3 (docs and
+setup-java), gRParse `eb5c2bd`.
+Tickets under ai-pipestream/gRParse#326: #501 to #519, #389 (tracks updated to
+`DOC_ITEM_LABEL_TRACK = 35`), and follow-up #521.
 
 | Track | State |
 | --- | --- |
-| docling-core | Fork main merged upstream `3638cd7` (22 commits after v2.108.0) in ai-pipestream/docling-core#10. Document proto unchanged. New `tests/test_proto_table_cell_offsets.py` pins int32 offsets and the #887 rejection of negative and inverted ranges. (#507) |
+| docling-core | Fork main merged upstream `3638cd7` (22 commits after v2.108.0) in ai-pipestream/docling-core#10 (`35c1d40`). Document proto unchanged. New `tests/test_proto_table_cell_offsets.py` pins int32 offsets and the #887 rejection of negative and inverted ranges. (#507) |
 | docling-serve | Merged upstream v1.40.0 plus 9 main commits through `0917fbe`. Lock: slim **2.155.0**, docling-parse 7.28.0, core git `35c1d40`, jobkit fork git `d4eb548` (3.10.0 plus the chunker failure fix; upstream jobkit has nothing newer), grpcio 1.86.0, protobuf 7.36.2. (#501) |
 | Callback admission | gRPC convert and chunk now use `policy.validate_callbacks`. Before this a gRPC request with more than `max_callbacks_per_request` callbacks was accepted. (#501) |
-| `PdfBackendOptions` | Field 71 with tags 1 to 3. Accepted only when omitted or equal to the library default. False or a password is INVALID_ARGUMENT, because serve's `ConvertDocumentsOptions` and jobkit cannot pass backend options to docling. Follow-up: a jobkit fork input if a client needs `do_char_normalization=false`. (#502) |
+| `PdfBackendOptions` | Field 71 with tags 1 to 3. Accepted on docling-parse backends only when omitted or equal to the library default; `pypdfium2` rejects `do_char_normalization` / `enforce_same_font`, and `false` or a password is `INVALID_ARGUMENT`, because serve's `ConvertDocumentsOptions` and jobkit cannot pass backend options to docling. Follow-up: #521 (jobkit fork input if a client needs non-default values). (#502) |
 | `embed_render_dpi` | `TesseractCliOcrOptions` tag 5. (#503) |
 | DocLang and Granite Docling v2 | `DocLangTask` (`DOC_LANG_TASK_*`), `DocLangTaskSelection`, `DocLangOptions`, `VlmConvertOptions.doclang = 8`, presets 29 and 30. (#504) |
 | Model spec holes | `EngineModelConfig.min_engine_version = 6`, `ApiModelConfig.timeout = 2`, `.concurrency = 3`. (#505) |
-| `GetCapabilities` | Still out of scope. When designed: `LimitsCapabilities.max_callbacks_per_request = 4`, `FeatureCapabilities.callbacks = 3`. (#506) |
-| docling-java | Merged upstream main (`5fca6bb`: compatibility table, setup-java 6.3.0). No library change. (#508) |
-| Not on the serve wire | `idle_unload_seconds`, `DocumentLimits` zip limits, LaTeX macro limits, `Cluster.code_language`, experimental layout-crop pipeline, `/v1/memory` API key. |
+| `GetCapabilities` | Planned design: `LimitsCapabilities.max_callbacks_per_request = 4`, `FeatureCapabilities.callbacks = 3`. (#506) |
+| docling-java | Merged upstream main (`5fca6bb`: compatibility table, setup-java 6.3.0) in ai-pipestream/docling-java#4. No library change. (#508) |
+| Forgejo CI & grPOIc | Fixed weekly parity script CI reporting and archived `grPOIc` handling. (#509) |
+| gRParse cycle work | #511 (`embed_render_dpi = 5`), #512 (DocLang + presets at field 77), #513 (grpc-vlm-convert forward), #514 (`TableCell` offset checks), #515 (WebVTT + grpc-markup #18 review), #516 (`.dclx` archive alignment), #517 (Pages/Keynote `TableCell.value`), #518 (Markdown/HTML/DocLang/chunker vs 3638cd7), #519 (documented skips), #389 (`DOC_ITEM_LABEL_TRACK = 35` after `QUOTE = 34`). |
+| Not on the serve wire | `idle_unload_seconds`, `DocumentLimits` zip limits, LaTeX macro limits, `Cluster.code_language`, experimental layout-crop pipeline, `/v1/memory` API key. (#519) |
 
 ### gRParse decisions for 2026-11-30
 
 | Feature | Decision | Notes |
 | --- | --- | --- |
-| `do_char_normalization` | Skip (documented) | gRParse does not call docling-parse `DecodeConfig`. gRParse field 71 is `RapidOcrOptions`. |
-| `embed_render_dpi` | Add | `TesseractCliOcrOptions.embed_render_dpi = 5`. The tesseract CLI arm stays UNIMPLEMENTED. |
-| DocLang types and presets | Add | Same types. Enum values copy serve, including the `DOC_LANG_TASK_` prefix. Preset enum at field 77. |
-| `DocItemLabel` TRACK | Renumber | `QUOTE = 34` is taken on the gRParse tip. TRACK takes 35 or higher (#389). |
-| Core behavior | File | Table offset rejection, WebVTT parse parity, dclx page alignment, Pages and Keynote typed cells. |
+| `do_char_normalization` | Skip (documented) | gRParse does not call docling-parse `DecodeConfig`. gRParse field 71 is `RapidOcrOptions`. (#519) |
+| `embed_render_dpi` | Add | `TesseractCliOcrOptions.embed_render_dpi = 5`. The tesseract CLI arm stays UNIMPLEMENTED. (#511) |
+| DocLang types and presets | Add | Same types. Enum values copy serve (`DOCLANG_TASK_*` on gRParse, `DOC_LANG_TASK_*` on `vlm_convert.proto`). Preset enum at field 77, raw string at 30. (#512, #513) |
+| `DocItemLabel` TRACK | Renumber | `SEAL`..`QUOTE` occupy 31..34 on gRParse; `DOC_ITEM_LABEL_TRACK` takes 35 (#389). |
+| Core & slim behavior | Landed / tracked | Table offset rejection (#514), WebVTT parse parity (#515), `.dclx` page alignment (#516), Pages/Keynote typed cells (#517), renderer parity (#518), 2026-11-30 skips (#519). |
+
+## Status 2026-11-23 (serve 1.39.0 / efebd65, jobkit 3.10.0)
+
+Merged upstream docling-serve `v1.39.0` (`efebd65`) in PR #11 (`61911c9`), with `docling-jobkit` 3.10.0 (fork `d4eb548` adding chunker failure propagation) and pipeline policy parity (`dd25c1a`: `allowed_pipelines`, `default_pipeline` validation on gRPC). Upstream `grPOIc` was archived on 2026-11-23. Cycle tickets under #326 (including #389 schema 1.12 tracks, #390 heading numbering keywords, #391 chart scale, #392 ASR `keep_media`) are tracked in `ai-pipestream/gRParse`.
 
 ## Status 2026-11-02 (serve 1.38.2 + slim 2.145.0, core 2.105.0, jobkit 3.9.1)
 
