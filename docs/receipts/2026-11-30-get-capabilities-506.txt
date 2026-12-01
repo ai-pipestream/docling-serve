@@ -1,0 +1,52 @@
+date: 2026-11-30
+host: krick (CPU only, HF_TOKEN unset, CUDA_VISIBLE_DEVICES empty, HIP_VISIBLE_DEVICES empty)
+cwd: /home/krickert/grok-work/sync-1130/docling-serve
+base origin/main: 54992534c03bd32a4726e94243fb9ab99f1fc6c9
+branch: feat/grpc-get-capabilities-506
+author/committer: Kristian Rickert <krickert@gmail.com>
+ticket: ai-pipestream/gRParse#506 (epic #326)
+
+pins (tests/goldens/docling_parity/VERSIONS.txt):
+  docling=2.155.0
+  docling-core=2.108.0 (git ai-pipestream/docling-core 35c1d402437483504412aadcd76ba8ca7bb57787)
+  docling-serve=1.40.0
+  docling-slim=2.155.0
+  docling-jobkit=3.10.0 (git ai-pipestream/docling-jobkit d4eb548)
+
+proto changes:
+  - proto/ai/docling/serve/v1/docling_serve.proto:
+    * rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse)
+    * GetCapabilitiesRequest {}, GetCapabilitiesResponse { CapabilitiesResponse capabilities = 1; }
+  - proto/ai/docling/serve/v1/docling_serve_types.proto:
+    * enum PresetSource (PRESET_SOURCE_UNSPECIFIED=0, DEFAULT=1, DOCLING=2, CUSTOM=3)
+    * PresetInfo (1..4), StageCapabilities (1..4), TargetCapabilities (1..2), PipelineCapabilities (1..2)
+    * LimitsCapabilities (max_document_timeout=1, max_images_scale=2, max_sources_per_request=3,
+      max_callbacks_per_request=4, optional int32 max_num_pages=5, optional int64 max_file_size=6)
+    * FeatureCapabilities (api_key_required=1, artifact_storage=2, callbacks=3, websocket=4)
+    * CapabilitiesResponse (1..9 in exact Pydantic order)
+  - Stubs regenerated with scripts/gen_grpc.py (grpcio 1.86.0)
+
+implementation and validation:
+  - docling_serve/grpc/mapping.py: capabilities_to_proto (typed enum mapping; None limits omitted; 0 preserved)
+  - docling_serve/grpc/server.py: DoclingServeGrpcService.GetCapabilities (UNIMPLEMENTED when disabled)
+  - docling_serve/grpc/schema_validator.py: CapabilitiesResponse and child models registered
+  - tests/test_grpc_capabilities.py: 7 protobuf + live grpc.aio tests
+  - docs/grpc/pydantic_api_changelog.md, docs/grpc/parity_backlog.md updated
+
+commands and results:
+  1) .venv/bin/python scripts/gen_grpc.py
+     -> Generated gRPC stubs
+  2) .venv/bin/python scripts/buf_check.py
+     -> buf lint and buf format checks passed.
+  3) .venv/bin/ruff check docling_serve/grpc/mapping.py docling_serve/grpc/server.py docling_serve/grpc/schema_validator.py tests/test_grpc_capabilities.py
+     -> All checks passed!
+  4) .venv/bin/ruff format --check docling_serve/grpc/mapping.py docling_serve/grpc/server.py docling_serve/grpc/schema_validator.py tests/test_grpc_capabilities.py
+     -> 4 files already formatted
+  5) unset HF_TOKEN && CI=true CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES= DOCLING_INFERENCE_COMPILE_TORCH_MODELS=0 \
+       .venv/bin/python -m pytest --maxfail=0 --color=no --tb=short -q -rs -p no:cacheprovider \
+       --ignore=tests/test_1-file-all-outputs.py --ignore=tests/test_1-file-async.py \
+       --ignore=tests/test_1-url-all-outputs.py --ignore=tests/test_1-url-async-ws.py \
+       --ignore=tests/test_1-url-async.py --ignore=tests/test_2-files-all-outputs.py \
+       --ignore=tests/test_2-urls-all-outputs.py --ignore=tests/test_2-urls-async-all-outputs.py
+     -> 786 passed, 8 skipped, 0 failed in 986.80s
+     skips: 1 tests/test_grpc_serve.py:387 (API key not configured), 7 tests/test_rq_worker_metrics.py (TEST_REDIS_URL unset)

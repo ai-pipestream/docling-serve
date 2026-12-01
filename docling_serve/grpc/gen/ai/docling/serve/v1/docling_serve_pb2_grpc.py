@@ -48,6 +48,11 @@ class DoclingServeServiceStub:
                 request_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.HealthRequest.SerializeToString,
                 response_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.HealthResponse.FromString,
                 _registered_method=True)
+        self.GetCapabilities = channel.unary_unary(
+                '/ai.docling.serve.v1.DoclingServeService/GetCapabilities',
+                request_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetCapabilitiesRequest.SerializeToString,
+                response_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetCapabilitiesResponse.FromString,
+                _registered_method=True)
         self.ConvertSource = channel.unary_unary(
                 '/ai.docling.serve.v1.DoclingServeService/ConvertSource',
                 request_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.ConvertSourceRequest.SerializeToString,
@@ -144,6 +149,13 @@ class DoclingServeServiceServicer:
 
     def Health(self, request, context):
         """Health check - mirrors GET /health
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetCapabilities(self, request, context):
+        """Deployment capabilities - mirrors GET /v1/capabilities (#506)
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -277,6 +289,11 @@ def add_DoclingServeServiceServicer_to_server(servicer, server):
                     request_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.HealthRequest.FromString,
                     response_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.HealthResponse.SerializeToString,
             ),
+            'GetCapabilities': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetCapabilities,
+                    request_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetCapabilitiesRequest.FromString,
+                    response_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetCapabilitiesResponse.SerializeToString,
+            ),
             'ConvertSource': grpc.unary_unary_rpc_method_handler(
                     servicer.ConvertSource,
                     request_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.ConvertSourceRequest.FromString,
@@ -394,6 +411,33 @@ class DoclingServeService:
             '/ai.docling.serve.v1.DoclingServeService/Health',
             ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.HealthRequest.SerializeToString,
             ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.HealthResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetCapabilities(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/ai.docling.serve.v1.DoclingServeService/GetCapabilities',
+            ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetCapabilitiesRequest.SerializeToString,
+            ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetCapabilitiesResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -110,6 +110,7 @@ from docling_jobkit.datamodel.result import DoclingTaskResult
 from docling_jobkit.datamodel.task import Task
 from docling_jobkit.datamodel.task_meta import TaskProcessingMeta, TaskStatus, TaskType
 
+from docling_serve.capabilities import CapabilitiesResponse
 from docling_serve.datamodel.convert import ConvertDocumentsRequestOptions
 from docling_serve.settings import docling_serve_settings
 
@@ -2556,6 +2557,128 @@ def clear_response_to_proto(
     status: str = "ok",
 ) -> docling_serve_types_pb2.ClearResponse:
     return docling_serve_types_pb2.ClearResponse(status=status)
+
+
+_PRESET_SOURCE_TO_PROTO: dict[str, int] = {
+    "default": docling_serve_types_pb2.PresetSource.PRESET_SOURCE_DEFAULT,
+    "docling": docling_serve_types_pb2.PresetSource.PRESET_SOURCE_DOCLING,
+    "custom": docling_serve_types_pb2.PresetSource.PRESET_SOURCE_CUSTOM,
+}
+
+_OUTPUT_FORMAT_VALUE_TO_PROTO: dict[str, int] = {
+    OutputFormat.DOCTAGS.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_DOCTAGS,
+    OutputFormat.HTML.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_HTML,
+    OutputFormat.HTML_SPLIT_PAGE.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_HTML_SPLIT_PAGE,
+    OutputFormat.JSON.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_JSON,
+    OutputFormat.MARKDOWN.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_MARKDOWN,
+    OutputFormat.TEXT.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_TEXT,
+    OutputFormat.YAML.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_YAML,
+    OutputFormat.VTT.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_VTT,
+    OutputFormat.DOCLANG.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_DOCLANG,
+    OutputFormat.DCLX.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_DCLX,
+    OutputFormat.CHUNKS.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_CHUNKS,
+    OutputFormat.LATEX.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_LATEX,
+}
+
+_IMAGE_REF_MODE_VALUE_TO_PROTO: dict[str, int] = {
+    ImageRefMode.EMBEDDED.value: docling_serve_types_pb2.ImageRefMode.IMAGE_REF_MODE_EMBEDDED,
+    ImageRefMode.PLACEHOLDER.value: docling_serve_types_pb2.ImageRefMode.IMAGE_REF_MODE_PLACEHOLDER,
+    ImageRefMode.REFERENCED.value: docling_serve_types_pb2.ImageRefMode.IMAGE_REF_MODE_REFERENCED,
+}
+
+_PIPELINE_VALUE_TO_PROTO: dict[str, int] = {
+    ProcessingPipeline.LEGACY.value: docling_serve_types_pb2.ProcessingPipeline.PROCESSING_PIPELINE_LEGACY,
+    ProcessingPipeline.STANDARD.value: docling_serve_types_pb2.ProcessingPipeline.PROCESSING_PIPELINE_STANDARD,
+    ProcessingPipeline.VLM.value: docling_serve_types_pb2.ProcessingPipeline.PROCESSING_PIPELINE_VLM,
+    ProcessingPipeline.ASR.value: docling_serve_types_pb2.ProcessingPipeline.PROCESSING_PIPELINE_ASR,
+}
+if getattr(ProcessingPipeline, "NATIVE", None) is not None:
+    _PIPELINE_VALUE_TO_PROTO[ProcessingPipeline.NATIVE.value] = (
+        docling_serve_types_pb2.ProcessingPipeline.PROCESSING_PIPELINE_NATIVE
+    )
+
+
+def _lookup_enum(mapping: dict[str, int], value: str, label: str) -> int:
+    tag = mapping.get(value)
+    if tag is None:
+        raise ValueError(f"Unsupported {label} value in capabilities: {value!r}")
+    return tag
+
+
+def capabilities_to_proto(
+    caps: CapabilitiesResponse,
+) -> docling_serve_types_pb2.CapabilitiesResponse:
+    """Convert Pydantic CapabilitiesResponse to typed protobuf without loss."""
+    limits = docling_serve_types_pb2.LimitsCapabilities(
+        max_document_timeout=caps.limits.max_document_timeout,
+        max_images_scale=caps.limits.max_images_scale,
+        max_sources_per_request=caps.limits.max_sources_per_request,
+        max_callbacks_per_request=caps.limits.max_callbacks_per_request,
+    )
+    if caps.limits.max_num_pages is not None:
+        limits.max_num_pages = caps.limits.max_num_pages
+    if caps.limits.max_file_size is not None:
+        limits.max_file_size = caps.limits.max_file_size
+
+    features = docling_serve_types_pb2.FeatureCapabilities(
+        api_key_required=caps.features.api_key_required,
+        artifact_storage=caps.features.artifact_storage,
+        callbacks=caps.features.callbacks,
+        websocket=caps.features.websocket,
+    )
+
+    stages: dict[str, docling_serve_types_pb2.StageCapabilities] = {}
+    for stage_name, stage in caps.stages.items():
+        pb_presets = []
+        for preset in stage.presets:
+            pb_preset = docling_serve_types_pb2.PresetInfo(
+                id=preset.id,
+                name=preset.name,
+                source=_lookup_enum(
+                    _PRESET_SOURCE_TO_PROTO, preset.source, "preset source"
+                ),
+            )
+            if preset.description is not None:
+                pb_preset.description = preset.description
+            pb_presets.append(pb_preset)
+        pb_stage = docling_serve_types_pb2.StageCapabilities(
+            option=stage.option,
+            default=stage.default,
+            presets=pb_presets,
+        )
+        if stage.custom_config_option is not None:
+            pb_stage.custom_config_option = stage.custom_config_option
+        stages[stage_name] = pb_stage
+
+    pb_caps = docling_serve_types_pb2.CapabilitiesResponse(
+        versions=caps.versions or {},
+        stages=stages,
+        sources=caps.sources,
+        targets=docling_serve_types_pb2.TargetCapabilities(
+            allowed=caps.targets.allowed,
+            default=caps.targets.default,
+        ),
+        output_formats=[
+            _lookup_enum(_OUTPUT_FORMAT_VALUE_TO_PROTO, fmt, "output_format")
+            for fmt in caps.output_formats
+        ],
+        image_export_modes=[
+            _lookup_enum(_IMAGE_REF_MODE_VALUE_TO_PROTO, mode, "image_export_mode")
+            for mode in caps.image_export_modes
+        ],
+        pipelines=docling_serve_types_pb2.PipelineCapabilities(
+            allowed=[
+                _lookup_enum(_PIPELINE_VALUE_TO_PROTO, pipe, "pipeline")
+                for pipe in caps.pipelines.allowed
+            ],
+            default=_lookup_enum(
+                _PIPELINE_VALUE_TO_PROTO, caps.pipelines.default, "default pipeline"
+            ),
+        ),
+        limits=limits,
+        features=features,
+    )
+    return pb_caps
 
 
 def with_single_use_cleanup(orchestrator, task_id: str) -> None:

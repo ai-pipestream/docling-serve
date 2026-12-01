@@ -1674,3 +1674,82 @@ message TaskResultRequest {
 message ClearResponse {
   optional string status = 1;
 }
+
+// ============================================================================
+// Capabilities Messages (GET /v1/capabilities, GetCapabilities RPC)
+// ============================================================================
+
+// Origin of a preset advertised in PresetInfo.
+enum PresetSource {
+  PRESET_SOURCE_UNSPECIFIED = 0;
+  PRESET_SOURCE_DEFAULT = 1;
+  PRESET_SOURCE_DOCLING = 2;
+  PRESET_SOURCE_CUSTOM = 3;
+}
+
+// Public description of one preset on a conversion stage. Custom presets
+// expose only their id so admin configuration cannot leak.
+message PresetInfo {
+  string id = 1;
+  string name = 2;
+  optional string description = 3;
+  PresetSource source = 4;
+}
+
+// Allowed presets and option names for one pipeline stage.
+message StageCapabilities {
+  string option = 1;
+  optional string custom_config_option = 2;
+  string default = 3;
+  repeated PresetInfo presets = 4;
+}
+
+// Allowed and default delivery targets.
+message TargetCapabilities {
+  repeated string allowed = 1;
+  string default = 2;
+}
+
+// Allowed and default document processing pipelines.
+message PipelineCapabilities {
+  repeated ProcessingPipeline allowed = 1;
+  ProcessingPipeline default = 2;
+}
+
+// Server-enforced request and conversion bounds.
+// max_callbacks_per_request is required on CapabilitiesResponse (0 means 0
+// callbacks allowed, not unlimited). max_num_pages and max_file_size are
+// optional: omitted means no cap (settings at sys.maxsize), whereas 0 is a
+// literal cap of 0, not None.
+message LimitsCapabilities {
+  double max_document_timeout = 1;
+  double max_images_scale = 2;
+  int32 max_sources_per_request = 3;
+  int32 max_callbacks_per_request = 4;
+  optional int32 max_num_pages = 5;
+  optional int64 max_file_size = 6;
+}
+
+// Deployment feature toggles advertised to clients.
+message FeatureCapabilities {
+  bool api_key_required = 1;
+  bool artifact_storage = 2;
+  // Reflects DoclingServeSettings.enable_callbacks (serve v1.40.0).
+  bool callbacks = 3;
+  bool websocket = 4;
+}
+
+// CapabilitiesResponse mirrors GET /v1/capabilities in Pydantic field order.
+message CapabilitiesResponse {
+  // Populated with docling* package versions when show_version_info is true;
+  // empty when hidden.
+  map<string, string> versions = 1;
+  map<string, StageCapabilities> stages = 2;
+  repeated string sources = 3;
+  TargetCapabilities targets = 4;
+  repeated OutputFormat output_formats = 5;
+  repeated ImageRefMode image_export_modes = 6;
+  PipelineCapabilities pipelines = 7;
+  LimitsCapabilities limits = 8;
+  FeatureCapabilities features = 9;
+}
