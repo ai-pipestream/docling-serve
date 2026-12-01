@@ -212,6 +212,38 @@ async def test_pdf_backend_options_password_is_rejected_not_ignored():
     assert "s3cret" not in detail
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["enforce_same_font", "do_char_normalization"])
+async def test_pdf_backend_options_docling_parse_fields_rejected_on_pypdfium2(field):
+    options = pb.ConvertDocumentOptions(
+        pdf_backend=pb.PDF_BACKEND_PYPDFIUM2,
+        pdf_backend_options=pb.PdfBackendOptions(**{field: True}),
+    )
+    detail = await _convert_rejected(options)
+    assert (
+        f"pdf_backend_options.{field} applies only to docling-parse backends, not pypdfium2"
+        in detail
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "backend",
+    [
+        pb.PDF_BACKEND_DOCLING_PARSE,
+        pb.PDF_BACKEND_THREADED_DOCLING_PARSE,
+    ],
+)
+async def test_pdf_backend_options_defaults_accepted_on_docling_parse(backend):
+    options = pb.ConvertDocumentOptions(
+        pdf_backend=backend,
+        pdf_backend_options=pb.PdfBackendOptions(
+            enforce_same_font=True, do_char_normalization=True
+        ),
+    )
+    await _convert(options)
+
+
 def _tesseract_cli_options(**fields) -> pb.ConvertDocumentOptions:
     return pb.ConvertDocumentOptions(
         do_ocr=True, tesseract_cli=pb.TesseractCliOcrOptions(**fields)
@@ -239,6 +271,85 @@ async def test_embed_render_dpi_explicit_value_through_grpc(value):
     options = await _convert(_tesseract_cli_options(embed_render_dpi=value))
     assert options.ocr_custom_config["embed_render_dpi"] is value
     assert _typed_tesseract_cli(options).embed_render_dpi is value
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("proto_fields", "expected_dpi"),
+    [
+        ({}, (216.0, 216.0)),
+        ({"embed_render_dpi": True}, (216.0, 216.0)),
+        ({"embed_render_dpi": False}, None),
+    ],
+)
+async def test_embed_render_dpi_model_save_uses_mapped_flag(
+    monkeypatch, proto_fields, expected_dpi
+):
+    from types import SimpleNamespace
+
+    from docling.datamodel.accelerator_options import AcceleratorOptions
+    from docling.datamodel.base_models import BoundingBox, Page, Size
+    from docling.models.stages.ocr import tesseract_ocr_cli_model as cli_mod
+
+    options = await _convert(_tesseract_cli_options(**proto_fields))
+    typed = _typed_tesseract_cli(options)
+
+    saved_dpis: list[object] = []
+
+    class _SpyImage:
+        def save(self, target, dpi=None):
+            del target
+            saved_dpis.append(dpi)
+
+    class _FakePageBackend:
+        def is_valid(self) -> bool:
+            return True
+
+        def get_page_image(self, scale: float, cropbox: BoundingBox):
+            del scale, cropbox
+            return _SpyImage()
+
+    def _fake_set_languages(self):
+        self._tesseract_vocabulary = ["eng", "fra", "deu", "spa", "osd"]
+
+    monkeypatch.setattr(
+        cli_mod.TesseractOcrCliModel, "_get_name_and_version", lambda self: None
+    )
+    monkeypatch.setattr(
+        cli_mod.TesseractOcrCliModel, "_set_languages", _fake_set_languages
+    )
+    monkeypatch.setattr(
+        cli_mod.TesseractOcrCliModel,
+        "get_ocr_rects",
+        lambda self, page: [BoundingBox(l=0, t=0, r=10, b=10)],
+    )
+    monkeypatch.setattr(
+        cli_mod.TesseractOcrCliModel,
+        "_perform_osd",
+        lambda self, ifilename: cli_mod.pd.DataFrame(
+            [{"key": "Orientation in degrees", "value": "0"}]
+        ),
+    )
+    monkeypatch.setattr(
+        cli_mod.TesseractOcrCliModel,
+        "_run_tesseract",
+        lambda self, ifilename, osd: cli_mod.pd.DataFrame(
+            columns=["text", "left", "top", "width", "height", "conf"]
+        ),
+    )
+
+    model = cli_mod.TesseractOcrCliModel(
+        enabled=True,
+        artifacts_path=None,
+        options=typed,
+        accelerator_options=AcceleratorOptions(),
+    )
+    conv_res = SimpleNamespace(input=SimpleNamespace(file="test.pdf"), timings={})
+    page = Page(page_no=0, size=Size(width=100, height=100))
+    page._backend = _FakePageBackend()
+    list(model(conv_res, [page]))
+
+    assert saved_dpis == [expected_dpi]
 
 
 # ---------------------------------------------------------------------------
@@ -394,19 +505,32 @@ def test_doclang_mapping_returns_typed_docling_options():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("tag", "preset_id"),
+    ("tag", "preset_id", "expected_repo_id"),
     [
-        (pb.VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_500M, "granite_docling_v2_500m"),
-        (pb.VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_2B, "granite_docling_v2_2b"),
+        (
+            pb.VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_500M,
+            "granite_docling_v2_500m",
+            "ibm-granite/granite-docling-v2-500m",
+        ),
+        (
+            pb.VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_2B,
+            "granite_docling_v2_2b",
+            "ibm-granite/granite-docling-v2-2b",
+        ),
     ],
 )
-async def test_granite_docling_v2_preset_through_grpc(tag, preset_id):
+async def test_granite_docling_v2_preset_through_grpc(tag, preset_id, expected_repo_id):
+    from docling.datamodel.pipeline_options import ResponseFormat
+
     options = await _convert(
         pb.ConvertDocumentOptions(
             pipeline=pb.PROCESSING_PIPELINE_VLM, vlm_pipeline_preset=tag
         )
     )
     assert options.vlm_pipeline_preset == preset_id
+    resolved = VlmConvertOptions.from_preset(preset_id)
+    assert resolved.model_spec.default_repo_id == expected_repo_id
+    assert resolved.model_spec.response_format == ResponseFormat.DOCLANG
 
 
 def test_unknown_preset_tag_uses_the_raw_companion():

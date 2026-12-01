@@ -1,0 +1,44 @@
+date: 2026-11-30
+host: krick (CPU only, HF_TOKEN unset, CUDA_VISIBLE_DEVICES empty, HIP_VISIBLE_DEVICES empty)
+cwd: /home/krickert/grok-work/sync-1130/docling-serve
+base origin/main: a819d73de1dfb92002cf05b5ed540a5be2a8cb25
+branch: fix/parity-502-503-504-510
+author/committer: Kristian Rickert <krickert@gmail.com>
+tickets: ai-pipestream/gRParse#502 #503 #504 #505 #510 (follow-up #521, epic #326)
+gRParse DOCLING-PARITY.md update: 56068ca81e391ac9b4d12faf7b07f6750cbb9638 (origin/main == github/main)
+
+pins (tests/goldens/docling_parity/VERSIONS.txt):
+  docling=2.155.0
+  docling-core=2.108.0 (git ai-pipestream/docling-core 35c1d402437483504412aadcd76ba8ca7bb57787)
+  docling-serve=1.40.0
+  docling-slim=2.155.0
+  docling-jobkit=3.10.0 (git ai-pipestream/docling-jobkit d4eb548)
+
+changes verified:
+  - docling_serve/grpc/mapping.py (#502): validate_pdf_backend_options now receives
+    pdf_backend=data.get("pdf_backend") and rejects explicit do_char_normalization /
+    enforce_same_font on PDF_BACKEND_PYPDFIUM2 (docling-parse backends only). Non-default
+    values (password, false) remain rejected with INVALID_ARGUMENT until #521 wires
+    backend_options through jobkit.
+  - tests/test_grpc_parity_2026_11_30.py (#502, #503, #504):
+    * test_pdf_backend_options_docling_parse_fields_rejected_on_pypdfium2
+    * test_pdf_backend_options_defaults_accepted_on_docling_parse
+    * test_embed_render_dpi_model_save_uses_mapped_flag (drives TesseractOcrCliModel
+      through gRPC-mapped options and verifies dpi=(216.0, 216.0) when omitted or true,
+      and dpi=None when false)
+    * test_granite_docling_v2_preset_through_grpc asserts repo IDs and ResponseFormat.DOCLANG
+  - docs/grpc/parity_backlog.md (#510): recorded starting fork tips, Status 2026-11-23
+    summary, #501-#519/#389/#521 links.
+
+commands and results:
+  1) .venv/bin/python scripts/buf_check.py
+     -> buf lint and buf format checks passed.
+  2) .venv/bin/ruff check docling_serve/grpc/mapping.py tests/test_grpc_parity_2026_11_30.py
+     -> All checks passed!
+  3) .venv/bin/ruff format --check docling_serve/grpc/mapping.py tests/test_grpc_parity_2026_11_30.py
+     -> 2 files already formatted
+  4) unset HF_TOKEN && CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES= .venv/bin/pytest -q -p no:cacheprovider \
+       tests/test_grpc_parity_2026_11_30.py tests/test_grpc_service_fake.py \
+       tests/test_schema_validator.py tests/test_grpc_parity_fixture_goldens.py \
+       tests/test_grpc_mapping.py tests/test_grpc_schema_walk_parity.py
+     -> 248 passed, 0 failed in 50.48s
