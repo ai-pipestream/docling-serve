@@ -329,3 +329,13 @@ upstream so the VLM extras resolve.
 | docling-serve `v1.41.0` (`#769` ROCm 10.1 gfx1151, `#802` Granite-Docling v2 default VLM preset, release bump) | merge | serve | Merged, not rebased. No new proto fields or enums (`VLM_PIPELINE_PRESET_GRANITE_DOCLING_V2_500M = 29` and `DocLangOptions` were already mapped). |
 | `DoclingServeSettings.default_vlm_preset` changed from `granite_docling` to `granite_docling_v2_500m` (`#802`) | default setting change | serve | Flows automatically through `GetCapabilities` (`stages["vlm_pipeline"].default` and the `"default"` preset display name). No wire change. |
 | docling-core pin `4ee71e34d05b0c45e2f029b0b17bbe731271d65e` (`v2.109.0`) | pin | core | Document proto unchanged. Chunker tokenizer `artifacts_path`, DocLang empty heading fix (`#1092`), WebVTT misnested end-tag fix (`#1079`). |
+
+## 2026-12-03: serve upstream main (`14b2a85`), slim 2.156.0, jobkit fork `fbc11f54`, core pin `4ee71e3` (2.109.0)
+
+| Change | Kind | Layer | Proto accommodation |
+| --- | --- | --- | --- |
+| docling-serve upstream `14b2a85` (14 commits after `v1.41.0`: `#794`, `#795`, `#798`, `#799`, `#800`, `#804`, `#805`, `#806`, `#807`, `#811`, `#812`, `#813`, `#814`, `#815`) | merge | serve | Merged, not rebased. No new request or response proto fields. |
+| `docling-slim 2.156.0` | dep bump | engine | No new Pydantic request fields or enum values on serve options (`EngineModelConfig.extra_config` already mapped). Updated `tests/goldens/docling_parity/VERSIONS.txt` only. |
+| `docling-jobkit` fork pin `fbc11f5483531071f4277d3a0fba4e2a39c0c57a` (`52157b8`) | pin | jobkit | Synced to upstream `#295` (HTTP private-address guard) and `#301` (`AGENTS.md`). No wire change. |
+| `refactor(policy): drive stage checks and /capabilities from one table` (`#811`) | refactor | serve REST+gRPC | `build_capabilities(settings, policy, versions=None)` dropped `manager=`; updated `DoclingServeGrpcService.__init__` / `GetCapabilities`, `tests/test_grpc_capabilities.py`, and `tests/test_grpc_parity_2026_11_30.py` (`DoclingServeSettings(allow_custom_vlm_config=True)` instead of removed `ServicePolicy.custom_vlm_enabled`). |
+| Stage custom-config pre-enqueue rejection (`#800`) and OCR preset allowlist (`#794`) | policy fix | serve REST+gRPC | Enforced automatically via `docling_serve.policy.validate_convert_options` in `docling_serve.grpc.policy_enforcement`; added gRPC unit coverage in `tests/test_grpc_service_fake.py` and updated `tests/test_grpc_parity_2026_11_30.py` OCR tests for default `allow_custom_ocr_config=False`. |

@@ -40,28 +40,11 @@ def _wire(message):
     return again
 
 
-class _FakeConverterManager:
-    ocr_preset_registry = {
-        "default": {"kind": "auto"},
-        "rapidocr": {"kind": "rapidocr", "source": "docling"},
-        "custom_ocr": {"kind": "rapidocr", "model_dir": "/secret/path"},
-    }
-    vlm_preset_registry = {
-        "default": {"preset_id": "smoldocling", "source": "docling"},
-        "granite_docling_v2_500m": {
-            "preset_id": "granite_docling_v2_500m",
-            "source": "docling",
-        },
-        "custom_vlm": {"repo_id": "private/secret-model", "token": "secret-tok"},
-    }
-
-
 @asynccontextmanager
 async def _capabilities_server(
     settings: DoclingServeSettings,
     *,
     versions: dict[str, str] | None = None,
-    manager=None,
 ):
     server = grpc.aio.server(interceptors=[PublicErrorInterceptor()])
     service = DoclingServeGrpcService(
@@ -70,8 +53,7 @@ async def _capabilities_server(
         settings=settings,
         versions=versions
         if versions is not None
-        else {"docling-serve": "1.40.0", "docling": "2.155.0", "fastapi": "0.115.0"},
-        converter_manager=manager if manager is not None else _FakeConverterManager(),
+        else {"docling-serve": "1.41.0", "docling": "2.156.0", "fastapi": "0.115.0"},
     )
     docling_serve_pb2_grpc.add_DoclingServeServiceServicer_to_server(service, server)
     port = server.add_insecure_port("127.0.0.1:0")
@@ -195,7 +177,7 @@ async def test_get_capabilities_versions_pipelines_stages_and_presets_typed():
             await stub.GetCapabilities(docling_serve_pb2.GetCapabilitiesRequest())
         ).capabilities
 
-    assert dict(caps.versions) == {"docling-serve": "1.40.0", "docling": "2.155.0"}
+    assert dict(caps.versions) == {"docling-serve": "1.41.0", "docling": "2.156.0"}
     assert "fastapi" not in caps.versions
     assert list(caps.pipelines.allowed) == [
         pb.PROCESSING_PIPELINE_STANDARD,

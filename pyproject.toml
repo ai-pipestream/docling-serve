@@ -26,14 +26,13 @@ classifiers = [
     "Intended Audience :: Developers",
     "Typing :: Typed",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    "docling-slim[standard,service-client,models-remote,format-opendocument]>=2.155.0,<3.0.0",
+    "docling-slim[standard,service-client,models-remote,format-opendocument]>=2.156.0,<3.0.0",
     "docling-core>=2.108.0",
     "docling-jobkit[rq,ray,vlm,azure,gcloudstorage,gdrive]>=3.10.0,<4",
     "fastapi[standard]>=0.138.0,<1.0.0",
@@ -122,25 +121,11 @@ cpu = [
   "torchvision!=0.24.1,!=0.24.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 
-# cu124 = [
-#   "torch>=2.6.0",
-#   "torchvision>=0.21.0",
-# ]
-
-cu126 = [
+cu132 = [
   "torch>=2.7.1",
   "torchvision>=0.22.1",
 ]
 
-cu128 = [
-  "torch>=2.7.1",
-  "torchvision>=0.22.1",
-]
-
-cu130 = [
-  "torch>=2.7.1",
-  "torchvision>=0.22.1",
-]
 rocm = [
   "torch>=2.7.1",
   "torchvision>=0.22.1",
@@ -178,10 +163,7 @@ conflicts = [
   [
     { group = "pypi" },
     { group = "cpu" },
-    # { group = "cu124" },
-    { group = "cu126" },
-    { group = "cu128" },
-    { group = "cu130" },
+    { group = "cu132" },
     { group = "rocm" },
     { group = "rocm72" },
     { group = "rocm101-gfx1151" },
@@ -201,10 +183,7 @@ override-dependencies = [
 torch = [
   { index = "pytorch-pypi", group = "pypi" },
   { index = "pytorch-cpu", group = "cpu" },
-  # { index = "pytorch-cu124", group = "cu124", marker = "sys_platform == 'linux'" },
-  { index = "pytorch-cu126", group = "cu126", marker = "sys_platform == 'linux'" },
-  { index = "pytorch-cu128", group = "cu128", marker = "sys_platform == 'linux'" },
-  { index = "pytorch-cu130", group = "cu130", marker = "sys_platform == 'linux'" },
+  { index = "pytorch-cu132", group = "cu132", marker = "sys_platform == 'linux'" },
   { index = "pytorch-rocm", group = "rocm", marker = "sys_platform == 'linux'" },
   { index = "pytorch-rocm72", group = "rocm72", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
   { index = "pytorch-rocm101", group = "rocm101-gfx1151", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
@@ -213,10 +192,7 @@ torch = [
 torchvision = [
   { index = "pytorch-pypi", group = "pypi" },
   { index = "pytorch-cpu", group = "cpu" },
-  # { index = "pytorch-cu124", group = "cu124", marker = "sys_platform == 'linux'" },
-  { index = "pytorch-cu126", group = "cu126", marker = "sys_platform == 'linux'" },
-  { index = "pytorch-cu128", group = "cu128", marker = "sys_platform == 'linux'" },
-  { index = "pytorch-cu130", group = "cu130", marker = "sys_platform == 'linux'" },
+  { index = "pytorch-cu132", group = "cu132", marker = "sys_platform == 'linux'" },
   { index = "pytorch-rocm", group = "rocm", marker = "sys_platform == 'linux'" },
   { index = "pytorch-rocm72", group = "rocm72", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
   { index = "pytorch-rocm101", group = "rocm101-gfx1151", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
@@ -229,7 +205,7 @@ docling-core = { git = "https://github.com/ai-pipestream/docling-core", rev = "4
 # Fork jobkit: fails a chunk task when the chunker raises for every document
 # (ai-pipestream/docling-jobkit#1) and forwards typed PdfBackendOptions onto
 # PdfFormatOption.backend_options (ai-pipestream/gRParse#521).
-docling-jobkit = { git = "https://github.com/ai-pipestream/docling-jobkit", rev = "461890bcc234dcf5cfcd2565fe8aa51ee5346fb8" }
+docling-jobkit = { git = "https://github.com/ai-pipestream/docling-jobkit", rev = "fbc11f5483531071f4277d3a0fba4e2a39c0c57a" }
 
 triton-rocm = [
     { index = "pytorch-rocm72", group = "rocm72", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" }
@@ -279,24 +255,9 @@ name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
-# [[tool.uv.index]]
-# name = "pytorch-cu124"
-# url = "https://download.pytorch.org/whl/cu124"
-# explicit = true
-
 [[tool.uv.index]]
-name = "pytorch-cu126"
-url = "https://download.pytorch.org/whl/cu126"
-explicit = true
-
-[[tool.uv.index]]
-name = "pytorch-cu128"
-url = "https://download.pytorch.org/whl/cu128"
-explicit = true
-
-[[tool.uv.index]]
-name = "pytorch-cu130"
-url = "https://download.pytorch.org/whl/cu130"
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
 [[tool.uv.index]]
@@ -335,7 +296,7 @@ Issues = "https://github.com/docling-project/docling-serve/issues"
 Changelog = "https://github.com/docling-project/docling-serve/blob/main/CHANGELOG.md"
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 88
 respect-gitignore = true
 extend-exclude = ["*.sh"]
@@ -404,7 +365,7 @@ section-order = [
 ]
 
 [tool.ty.environment]
-python-version = "3.10"
+python-version = "3.11"
 
 [tool.ty.src]
 include = ["docling_serve"]

@@ -1,0 +1,66 @@
+date: 2026-12-03
+host: krick (CPU only, HF_TOKEN unset, CUDA_VISIBLE_DEVICES empty, HIP_VISIBLE_DEVICES empty)
+cwd: /work/antigravity-workspace/checkouts/docling-serve-sync-2026-12-03
+branch: sync/upstream-2026-12-03
+fork main before this sync: 1cd7586a65d3efc15a102a84baaedfd73100b0d7
+upstream merged (fetched, not pushed): docling-project/docling-serve main 14b2a852afe8caf2b3f82c2e523458c0e3a7907
+merge-base before this sync: c70f4d5fa6971fe64be7988c767c386b198ba000 (v1.41.0)
+merge commit: c6b85205d7bb45ee1bc4e24f7add63fe3058cf40 (parents 1cd7586a, 14b2a852)
+author/committer: Kristian Rickert <krickert@gmail.com>
+
+upstream commits merged (c70f4d5..14b2a85):
+  14b2a85 build: require Python 3.11 and run the image on Python 3.14 (CentOS Stream 10 minimal) (#815)
+  1794712 fix(policy): reject a default OCR preset the allowlist excludes (#794)
+  2f97003 refactor(policy): drive stage checks and /capabilities from one table (#811)
+  ce186d7 feat: publish only the stable CUDA 13.2 image, with floating cu13 alias (#813)
+  80cdf6c ci(dco-advisor): pin github-script and drop unused issues permission (#814)
+  7e489f4 docs: add AGENTS.md with guidance for AI coding agents (#812)
+  d7843cd fix(policy): reject disallowed custom stage configs before enqueueing (#800)
+  beee413 fix(callbacks): report the field a callback object got wrong (#795)
+  06d386f fix(ui): show reset and loaded values in the JSON option boxes (#807)
+  1fddab3 fix(ui): let the file picker take the same file again (#806)
+  4ddcea9 fix(ui): keep commas typed in comma-separated list options (#805)
+  c6e7521 fix(ui): let the shell expand the API key in the copied curl command (#804)
+  d102ec7 fix(cli): start on Windows consoles that can't encode the rocket emoji (#799)
+  b8d4efc docs: make async conversion examples runnable (#798)
+
+conflicts in the merge: uv.lock
+  pyproject.toml: bumped docling-slim[standard,service-client,models-remote,format-opendocument]>=2.156.0,<3.0.0 and docling-jobkit rev to fbc11f5483531071f4277d3a0fba4e2a39c0c57a
+  uv.lock: took upstream file, then `uv lock` and `uv sync --group cpu --no-group pypi`
+
+installed (Python 3.12.13, .venv from uv sync --group cpu --no-group pypi):
+  docling-slim 2.156.0 (pypi)
+  docling-core 2.109.0 (git ai-pipestream/docling-core 4ee71e34d05b0c45e2f029b0b17bbe731271d65e)
+  docling-jobkit 3.10.0 (git ai-pipestream/docling-jobkit fbc11f5483531071f4277d3a0fba4e2a39c0c57a)
+  docling-serve 1.41.0
+  grpcio 1.86.0, protobuf 7.36.2, pydantic 2.14.4
+
+proto and codegen:
+  No proto files changed (git diff origin/main -- proto/ docling_serve/grpc/gen/ empty).
+  docling-slim 2.156.0 added no new request/response fields or enums on serve options.
+  `uv run --no-sync python scripts/regen_grpc_parity_goldens.py`: updated tests/goldens/docling_parity/VERSIONS.txt (docling=2.156.0, docling-core=2.109.0, docling-serve=1.41.0, docling-slim=2.156.0); .pb and .textproto goldens unchanged.
+
+follow-up changes:
+  docling_serve/grpc/server.py: removed converter_manager argument/attribute and dropped manager= from build_capabilities(...) per upstream #811.
+  tests/test_grpc_capabilities.py: removed _FakeConverterManager and manager=, updated expected test versions to 1.41.0 / 2.156.0.
+  tests/test_grpc_parity_2026_11_30.py: updated OCR tests to pass DoclingServeSettings(allow_custom_ocr_config=True) (#800 default change) and updated _vlm_policy() to use DoclingServeSettings(allow_custom_vlm_config=True) after #811 removed ServicePolicy.custom_vlm_enabled.
+  tests/test_grpc_service_fake.py: added gRPC policy tests for disallowed custom stage configs (#800) and OCR preset allowlist/default normalization (#794).
+  Note: upstream 2f97003 (#811) removed capabilities._converter_manager without updating tests/test_capabilities.py; upstream test file left untouched.
+  docs/grpc/pydantic_api_changelog.md: recorded 2026-12-03 sync entry.
+
+lint (ruff 0.15.x):
+  uv run --no-sync ruff check docling_serve/grpc/server.py tests/test_grpc_capabilities.py tests/test_grpc_parity_2026_11_30.py -> All checks passed!
+  uv run --no-sync ruff format --check docling_serve/grpc/server.py tests/test_grpc_capabilities.py tests/test_grpc_parity_2026_11_30.py tests/test_grpc_service_fake.py -> 4 files already formatted
+
+tests (env -u HF_TOKEN CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES=):
+  Tier 1 (unit gRPC):
+    uv run --no-sync pytest -m unit -k grpc -q -p no:cacheprovider -rs --maxfail=0
+    -> 208 passed, 669 deselected, 0 failed in 21.73s
+
+  Tier 2 (offline unit, schema, config, and policy suites):
+    uv run --no-sync pytest tests/test_schema_validator.py tests/test_grpc_mapping.py tests/test_docling_document_converter.py tests/test_grpc_service_fake.py tests/test_field_items_conversion.py tests/test_grpc_capabilities.py tests/test_grpc_parity_fixture_goldens.py tests/test_grpc_parity_2026_11_30.py tests/test_env_parsing.py tests/test_config_file_loading.py tests/test_service_policy.py tests/test_stage_policy.py tests/test_custom_config_policy.py tests/test_default_presets.py tests/test_callback_policy.py tests/test_chunk_max_sources.py tests/test_batch_endpoint.py -q -p no:cacheprovider -rs --maxfail=0
+    -> 473 passed, 0 failed in 23.19s
+
+  Tier 3 (integration gRPC, excluding OCR):
+    DOCLING_SERVE_MAX_SYNC_WAIT=300 uv run --no-sync pytest -m "integration and not ocr" -k grpc -q -p no:cacheprovider -rs --maxfail=0
+    -> 6 passed, 1 skipped (tests/test_grpc_serve.py:387: API key not configured), 870 deselected, 0 failed in 91.31s
