@@ -434,9 +434,13 @@ def _typed_tesseract_cli(options) -> TesseractCliOcrOptions:
     return TesseractCliOcrOptions.model_validate(config)
 
 
+def _ocr_policy():
+    return build_service_policy(DoclingServeSettings(allow_custom_ocr_config=True))
+
+
 @pytest.mark.asyncio
 async def test_embed_render_dpi_omitted_stays_omitted_through_grpc():
-    options = await _convert(_tesseract_cli_options(psm=6))
+    options = await _convert(_tesseract_cli_options(psm=6), _ocr_policy())
     assert "embed_render_dpi" not in options.ocr_custom_config
     typed = _typed_tesseract_cli(options)
     assert typed.psm == 6
@@ -446,7 +450,9 @@ async def test_embed_render_dpi_omitted_stays_omitted_through_grpc():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("value", [False, True])
 async def test_embed_render_dpi_explicit_value_through_grpc(value):
-    options = await _convert(_tesseract_cli_options(embed_render_dpi=value))
+    options = await _convert(
+        _tesseract_cli_options(embed_render_dpi=value), _ocr_policy()
+    )
     assert options.ocr_custom_config["embed_render_dpi"] is value
     assert _typed_tesseract_cli(options).embed_render_dpi is value
 
@@ -469,7 +475,7 @@ async def test_embed_render_dpi_model_save_uses_mapped_flag(
     from docling.datamodel.base_models import BoundingBox, Page, Size
     from docling.models.stages.ocr import tesseract_ocr_cli_model as cli_mod
 
-    options = await _convert(_tesseract_cli_options(**proto_fields))
+    options = await _convert(_tesseract_cli_options(**proto_fields), _ocr_policy())
     typed = _typed_tesseract_cli(options)
 
     saved_dpis: list[object] = []
@@ -559,7 +565,7 @@ def _vlm_options(config: pb.VlmConvertOptions) -> pb.ConvertDocumentOptions:
 
 
 def _vlm_policy():
-    return _policy(custom_vlm_enabled=True)
+    return build_service_policy(DoclingServeSettings(allow_custom_vlm_config=True))
 
 
 @pytest.mark.asyncio

@@ -5,7 +5,7 @@ import importlib.metadata
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Optional
 
 import grpc
 from fastapi import HTTPException
@@ -112,13 +112,11 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         *,
         settings: Optional[DoclingServeSettings] = None,
         versions: Optional[dict[str, str]] = None,
-        converter_manager: Any = None,
     ) -> None:
         self._settings = settings or docling_serve_settings
         self._orchestrator = orchestrator or get_async_orchestrator()
         self._policy = policy or build_service_policy(self._settings)
         self._versions = DOCLING_VERSIONS if versions is None else versions
-        self._converter_manager = converter_manager
         self._queue_task: Optional[asyncio.Task] = None
         self._queue_lock = asyncio.Lock()
         self._requested_formats: dict[str, set[OutputFormat]] = {}
@@ -540,7 +538,6 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
             settings=self._settings,
             policy=self._policy,
             versions=self._versions,
-            manager=self._converter_manager,
         )
         return docling_serve_pb2.GetCapabilitiesResponse(
             capabilities=capabilities_to_proto(caps)

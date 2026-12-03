@@ -47,7 +47,7 @@ from docling_serve.grpc.gen.ai.docling.serve.v1 import (
 from docling_serve.grpc.server import DoclingServeGrpcService, PublicErrorInterceptor
 from docling_serve.grpc.streaming import DoclingStreamingGrpcService
 from docling_serve.policy import build_service_policy
-from docling_serve.settings import docling_serve_settings
+from docling_serve.settings import DoclingServeSettings, docling_serve_settings
 
 pytestmark = pytest.mark.unit
 
@@ -1968,3 +1968,87 @@ async def test_convert_source_batch_honours_max_sources():
             await stub.ConvertSourceBatch(_batch_request())
     assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
     assert "Too many sources" in exc_info.value.details()
+
+
+@pytest.mark.asyncio
+async def test_convert_source_rejects_disallowed_custom_configs():
+    """Disallowed *_custom_config fields fail with INVALID_ARGUMENT before enqueue."""
+    ocr_policy = build_service_policy(
+        DoclingServeSettings(allow_custom_ocr_config=False)
+    )
+    ocr_orchestrator = FakeOrchestrator()
+    ocr_req = _file_convert_request()
+    ocr_req.request.options.CopyFrom(
+        docling_serve_types_pb2.ConvertDocumentOptions(
+            ocr_custom_config={
+                "kind": docling_serve_types_pb2.ScalarValue(string_value="easyocr")
+            }
+        )
+    )
+    async with _server_with(policy=ocr_policy, orchestrator=ocr_orchestrator) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ConvertSource(ocr_req)
+    assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert "ocr_custom_config" in exc_info.value.details()
+    assert ocr_orchestrator.enqueue_kwargs == []
+
+    vlm_policy = build_service_policy(
+        DoclingServeSettings(allow_custom_vlm_config=False)
+    )
+    vlm_orchestrator = FakeOrchestrator()
+    vlm_req = _file_convert_request()
+    vlm_req.request.options.CopyFrom(
+        docling_serve_types_pb2.ConvertDocumentOptions(
+            vlm_pipeline_custom_config=docling_serve_types_pb2.VlmConvertOptions(
+                engine_options=docling_serve_types_pb2.BaseVlmEngineOptions(
+                    engine_type=docling_serve_types_pb2.VLM_ENGINE_TYPE_TRANSFORMERS
+                ),
+                model_spec=docling_serve_types_pb2.VlmModelSpec(
+                    name="spec",
+                    default_repo_id="repo/model",
+                    prompt="p",
+                    response_format=docling_serve_types_pb2.RESPONSE_FORMAT_MARKDOWN,
+                ),
+            )
+        )
+    )
+    async with _server_with(policy=vlm_policy, orchestrator=vlm_orchestrator) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ConvertSource(vlm_req)
+    assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert "vlm_pipeline_custom_config" in exc_info.value.details()
+    assert vlm_orchestrator.enqueue_kwargs == []
+
+
+@pytest.mark.asyncio
+async def test_convert_source_ocr_preset_allowlist_and_default():
+    """Omitted ocr_preset uses server default; disallowed explicit preset fails."""
+    policy = build_service_policy(
+        DoclingServeSettings(
+            allowed_ocr_presets=["tesseract"],
+            default_ocr_preset="tesseract",
+        )
+    )
+    orchestrator = FakeOrchestrator()
+
+    default_req = _file_convert_request()
+    async with _server_with(policy=policy, orchestrator=orchestrator) as stub:
+        response = await stub.ConvertSource(default_req)
+        assert response.WhichOneof("result") == "response"
+        assert (
+            response.response.status
+            == docling_serve_types_pb2.CONVERSION_STATUS_SUCCESS
+        )
+        assert orchestrator.tasks["task-1"].convert_options.ocr_preset == "default"
+
+        disallowed_req = _file_convert_request()
+        disallowed_req.request.options.CopyFrom(
+            docling_serve_types_pb2.ConvertDocumentOptions(
+                ocr_preset=docling_serve_types_pb2.OCR_PRESET_AUTO
+            )
+        )
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.ConvertSource(disallowed_req)
+    assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert "ocr_preset 'auto' is not allowed" in exc_info.value.details()
+    assert len(orchestrator.enqueue_kwargs) == 1
