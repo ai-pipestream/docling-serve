@@ -34,6 +34,13 @@ async def app():
     # refuses that unless remote services are enabled on purpose.
     original_enable_remote_services = docling_serve_settings.enable_remote_services
     docling_serve_settings.enable_remote_services = True
+    # test_convert_file sends the deprecated picture_description_api, which the
+    # server policy accepts only when custom picture description configs are
+    # allowed (DOCLING_SERVE_ALLOW_CUSTOM_PICTURE_DESCRIPTION_CONFIG).
+    original_allow_custom_pd = (
+        docling_serve_settings.allow_custom_picture_description_config
+    )
+    docling_serve_settings.allow_custom_picture_description_config = True
     get_async_orchestrator.cache_clear()
     try:
         app = create_app()
@@ -42,6 +49,9 @@ async def app():
             yield manager.app
     finally:
         docling_serve_settings.enable_remote_services = original_enable_remote_services
+        docling_serve_settings.allow_custom_picture_description_config = (
+            original_allow_custom_pd
+        )
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")

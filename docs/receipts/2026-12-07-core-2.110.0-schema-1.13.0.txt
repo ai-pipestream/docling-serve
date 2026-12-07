@@ -1,0 +1,49 @@
+docling-serve: bump ai-pipestream/docling-core to ac11cf9 (v2.110.0, DoclingDocument schema 1.13.0)
+branch: sync/core-2.110.0-2026-12-07 (from origin/main bee666e)
+date: 2026-12-07
+
+pin:
+  pyproject.toml docling-core rev 4ee71e34d05b0c45e2f029b0b17bbe731271d65e -> ac11cf902f46e8b632fb15b300e1a17226f33946
+  uv.lock docling-core 2.109.0 -> 2.110.0, doclang 0.10.1 -> 0.11.0
+  environment: uv sync --group cpu --no-group pypi, plus --extra rapidocr --extra easyocr for the test run
+  (onnxruntime 1.32.0, easyocr 1.7.2 installed in .venv; lock unchanged)
+
+goldens (uv run --no-sync python scripts/regen_grpc_parity_goldens.py):
+  tests/goldens/docling_parity/VERSIONS.txt: docling-core=2.109.0 -> 2.110.0
+  2408.09869v5.textproto: version "1.12.0" -> "1.13.0"
+  2408.09869v5.textproto: pictures[0] prov bbox t 719.3306884765625 -> 719.3306732177734 (float drift about 1.5e-5)
+  no other content change
+
+test fixes:
+  tests/test_capabilities.py: upstream #811 removed capabilities._converter_manager but left the test
+    calling _converter_manager.cache_clear() (11 errors). Removed those calls and the unused import.
+    test_ocr_presets_match_the_serve_policy: upstream #794 rejects a default OCR preset outside the
+    allowlist, so the test now sets default_ocr_preset=easyocr with allowed_ocr_presets=["easyocr"].
+    jobkit keeps its "default" OCR alias registered, so the expected list is ["default", "easyocr"],
+    and the test checks the alias source and name.
+  tests/test_file_opts.py: test_convert_file sends picture_description_api; the policy returns 422
+    unless allow_custom_picture_description_config is on. The module app fixture now enables it and
+    restores it afterwards.
+  tests/test_zip_dclx.py: TestClient shutdown failed with "<Queue ...> is bound to a different event
+    loop" after session apps in other modules left a cached LocalOrchestrator bound to their loop.
+    The test clears get_async_orchestrator before creating its app.
+  tests/test_grpc_tracks_roundtrip.py, tests/test_grpc_typed_parity_111.py: schema version 1.12.0 ->
+    1.13.0; new test_convert_source_untimed_track_cue_stays_unset_on_the_wire checks that an untimed
+    cue keeps start_time and end_time unset on the wire.
+
+environment causes (not code):
+  tests/test_grpc_serve.py::test_convert_source_sync_ocr: schema_name '' because RapidOCR failed with
+    "onnxruntime is not installed". Fixed by installing the rapidocr extra.
+  tests/test_fastapi_endpoints.py::test_convert_file: 500 "EasyOCR is not installed". Fixed by
+    installing the easyocr extra.
+  live REST files tests/test_1-*.py and tests/test_2-*.py: ConnectError with no server on
+    localhost:5001. Fixed by running `uv run --no-sync docling-serve run --host 127.0.0.1 --port 5001`.
+
+lint (changed test files):
+  uv run --no-sync ruff check -> All checks passed!
+  uv run --no-sync ruff format --check -> 5 files already formatted
+
+tests (env -u HF_TOKEN CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES=, live server on 127.0.0.1:5001):
+  uv run --no-sync pytest --maxfail=0 --color=no --tb=short -q -rA -p no:cacheprovider tests
+  -> 870 passed, 8 skipped, 0 failed in 551.78s
+  skipped: 1 API key not configured (tests/test_grpc_serve.py:387), 7 TEST_REDIS_URL not set (tests/test_rq_worker_metrics.py)

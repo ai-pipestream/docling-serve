@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from docling_serve.app import create_app
+from docling_serve.orchestrator_factory import get_async_orchestrator
 from docling_serve.settings import docling_serve_settings
 
 
@@ -16,6 +17,11 @@ def test_zip_target_contains_dclx() -> None:
         headers["X-Api-Key"] = docling_serve_settings.api_key
     file_path = Path(__file__).parent / "2206.01062v1.pdf"
 
+    # Session-scoped apps in other modules (test_fastapi_endpoints,
+    # test_file_opts) leave a cached LocalOrchestrator whose task queue is
+    # bound to their session loop. Start this app on a fresh orchestrator so
+    # its queue processor binds to the TestClient loop.
+    get_async_orchestrator.cache_clear()
     with TestClient(create_app()) as client, file_path.open("rb") as pdf:
         response = client.post(
             "/v1/convert/file",

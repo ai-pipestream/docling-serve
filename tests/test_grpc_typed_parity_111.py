@@ -107,11 +107,12 @@ def _vlm_options(**overrides):
     return options
 
 
-def test_schema_current_version_is_1_12_and_older_minors_are_accepted():
-    assert CURRENT_VERSION == "1.12.0"
+def test_schema_current_version_is_1_13_and_older_minors_are_accepted():
+    assert CURRENT_VERSION == "1.13.0"
     document = DoclingDocument(name="schema-check")
-    assert document.version == "1.12.0"
+    assert document.version == "1.13.0"
     assert document.tracks == []
+    assert validate_target_document_version("1.13.0") == "1.13.0"
     assert validate_target_document_version("1.12.0") == "1.12.0"
     assert validate_target_document_version("1.11.0") == "1.11.0"
     assert validate_target_document_version("1.10.0") == "1.10.0"
