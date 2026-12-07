@@ -1,5 +1,5 @@
 schema_name: "DoclingDocument"
-version: "1.12.0"
+version: "1.13.0"
 name: "2408.09869v5"
 origin {
   mimetype: "application/pdf"
@@ -20449,7 +20449,7 @@ pictures {
     page_no: 1
     bbox {
       l: 256.25494384765625
-      t: 719.3306884765625
+      t: 719.3306732177734
       r: 354.8324279785156
       b: 622.2124786376953
       coord_origin: COORD_ORIGIN_BOTTOMLEFT

@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from docling_serve import app as app_module, capabilities as capabilities_module
+from docling_serve import app as app_module
 from docling_serve.settings import docling_serve_settings
 
 SECRET_VLM_PRESET = {
@@ -36,14 +36,13 @@ def make_client(monkeypatch):
     def _make(**overrides) -> TestClient:
         for name, value in overrides.items():
             monkeypatch.setattr(docling_serve_settings, name, value)
-        # The converter manager is cached per process; rebuild it for the
-        # overridden settings.
-        capabilities_module._converter_manager.cache_clear()
+        # Upstream #811 removed the per-process converter manager cache from
+        # docling_serve.capabilities; build_capabilities reads the settings
+        # directly, so there is nothing to clear here.
         with patch.object(app_module, "setup_otel_instrumentation"):
             return TestClient(app_module.create_app())
 
     yield _make
-    capabilities_module._converter_manager.cache_clear()
 
 
 def _presets(body: dict, stage: str) -> dict[str, dict]:
@@ -108,13 +107,20 @@ def test_custom_config_option_follows_the_allow_setting(make_client) -> None:
 
 
 def test_ocr_presets_match_the_serve_policy(make_client) -> None:
-    client = make_client(allowed_ocr_presets=["easyocr"])
+    # Upstream #794 rejects a default OCR preset outside the allowlist, so the
+    # default is moved to easyocr together with the allowlist.
+    client = make_client(allowed_ocr_presets=["easyocr"], default_ocr_preset="easyocr")
 
     body = client.get("/v1/capabilities").json()
 
-    # docling-serve validates ocr_preset itself, so only allowed engines are
-    # listed (no "default" alias, which the policy would reject).
-    assert list(_presets(body, "ocr")) == ["easyocr"]
+    # jobkit keeps its "default" OCR preset alias registered through any
+    # allowed_ocr_presets, and an omitted ocr_preset is sent as that alias
+    # (policy.normalize_convert_options), so it is listed next to the allowed
+    # engines.
+    presets = _presets(body, "ocr")
+    assert list(presets) == ["default", "easyocr"]
+    assert presets["default"]["source"] == "default"
+    assert presets["default"]["name"] == "Server default (easyocr)"
 
 
 def test_builtin_table_presets_are_not_custom(make_client) -> None:
