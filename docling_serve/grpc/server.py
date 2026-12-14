@@ -12,6 +12,10 @@ from fastapi import HTTPException
 
 from docling.datamodel.backend_options import PdfBackendOptions
 from docling.datamodel.base_models import OutputFormat
+from docling.datamodel.service.extraction_compat import (
+    ACCEPT_EXTRACTION_VERSION_HEADER,
+    check_request_version,
+)
 from docling.datamodel.service.responses import (
     FailureCategory,
     FailurePhase,
@@ -43,10 +47,17 @@ from docling_serve.policy import (
     normalize_request,
     resolve_default_target,
     validate_batch_convert_request,
+    validate_extract_request,
+    validate_server_identity,
 )
 from docling_serve.public_errors import build_public_http_detail
-from docling_serve.settings import DoclingServeSettings, docling_serve_settings
+from docling_serve.settings import (
+    AsyncEngine,
+    DoclingServeSettings,
+    docling_serve_settings,
+)
 
+from .extraction_mapping import extract_sources_request_from_proto, set_extract_result
 from .gen.ai.docling.serve.v1 import (
     docling_serve_pb2,
     docling_serve_pb2_grpc,
@@ -847,6 +858,111 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
             context,
             caption_placement=caption_placement,
         ):
+            return response
+        with_single_use_cleanup(self._orchestrator, task_id)
+        return response
+
+    # -------------------- extraction (serve v1.43) --------------------
+
+    def build_extract(self, body, accept_extraction_version: Optional[str]):
+        """Validate an extract body like REST _enqueue_extract.
+
+        Returns (request, sources, target); RequestRejected on error.
+        """
+        try:
+            extract_request = extract_sources_request_from_proto(body)
+        except ValueError as exc:
+            raise RequestRejected(str(exc)) from exc
+        if not extract_request.sources:
+            raise RequestRejected("At least one source is required.")
+        try:
+            validate_extract_request(extract_request, self._policy)
+        except HTTPException as exc:
+            raise RequestRejected(str(exc.detail)) from exc
+        try:
+            check_request_version(extract_request.options, accept_extraction_version)
+        except ValueError as exc:
+            raise RequestRejected(f"{ACCEPT_EXTRACTION_VERSION_HEADER}: {exc}") from exc
+        try:
+            sources = [
+                self._policy.source_factory.validate_config(source)
+                for source in extract_request.sources
+            ]
+            target = (
+                self._policy.target_factory.validate_config(extract_request.target)
+                if self._policy.target_factory.supports(extract_request.target)
+                else extract_request.target
+            )
+        except (SourceConnectorConfigError, TargetConnectorConfigError) as exc:
+            raise RequestRejected(str(exc)) from exc
+        try:
+            # serve #831 on the extract path too.
+            validate_server_identity(sources, [target], self._policy)
+        except HTTPException as exc:
+            raise RequestRejected(str(exc.detail)) from exc
+        return extract_request, sources, target
+
+    async def ExtractSourceAsync(
+        self,
+        request: docling_serve_pb2.ExtractSourceAsyncRequest,
+        context: grpc.aio.ServicerContext,
+    ) -> docling_serve_pb2.ExtractSourceAsyncResponse:
+        await self._check_api_key(context)
+        empty = docling_serve_pb2.ExtractSourceAsyncResponse()
+        if self._settings.eng_kind != AsyncEngine.RAY:
+            await self._abort(
+                context,
+                grpc.StatusCode.UNIMPLEMENTED,
+                "Extraction is not implemented for the configured "
+                f"'{self._settings.eng_kind.value}' engine.",
+            )
+            return empty
+        version = (
+            request.accept_extraction_version
+            if request.HasField("accept_extraction_version")
+            else None
+        )
+        try:
+            extract_request, sources, target = self.build_extract(
+                request.request, version
+            )
+        except RequestRejected as exc:
+            await self._abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+            return empty
+        await self._ensure_queue_started()
+        task = await self._orchestrator.enqueue(
+            task_type=TaskType.EXTRACT,
+            sources=sources,
+            extract_spec=extract_request.extraction_spec,
+            extract_options=extract_request.options,
+            targets=[target],
+            callbacks=extract_request.callbacks,
+            metadata={},
+            target_extraction_version=version,
+        )
+        position = await self._orchestrator.get_queue_position(task_id=task.task_id)
+        return docling_serve_pb2.ExtractSourceAsyncResponse(
+            response=task_status_to_proto(task, position)
+        )
+
+    async def GetExtractResult(
+        self,
+        request: docling_serve_pb2.GetExtractResultRequest,
+        context: grpc.aio.ServicerContext,
+    ) -> docling_serve_pb2.GetExtractResultResponse:
+        await self._check_api_key(context)
+        response = docling_serve_pb2.GetExtractResultResponse()
+        task_id = request.request.task_id
+        outcome = await self._task_outcome(task_id, context)
+        if outcome is None:
+            return response
+        if isinstance(outcome, StoredFailureOutcome):
+            response.failure.CopyFrom(task_failure_to_proto(outcome.failure))
+            return response
+        try:
+            set_extract_result(response, outcome)
+        except UnexpectedResultType as exc:
+            await self._abort(context, grpc.StatusCode.FAILED_PRECONDITION, str(exc))
             return response
         with_single_use_cleanup(self._orchestrator, task_id)
         return response

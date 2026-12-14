@@ -140,6 +140,10 @@ ALLOWED_COERCIONS: dict[str, tuple[str, str]] = {
         "optional<string>",
         "optional<enum:ChartExtractionPreset>",
     ),
+    "asr_preset": ("optional<string>", "optional<enum:AsrPreset>"),
+    # ModelUsageItem.step is a plain string upstream so newer steps parse;
+    # known steps are the ModelUsageStep enum, others go on step_raw.
+    "**.model_usage.step": ("string", "enum:ModelUsageStep"),
     "EngineModelConfig.torch_dtype": (
         "optional<string>",
         "optional<enum:TorchDtype>",
@@ -332,6 +336,14 @@ _BASE_FIELD_WRAPPERS: dict[str, str] = {
     "OcrMacOptions": "base",
     "NemotronOcrOptions": "base",
     "KserveV2OcrOptions": "base",
+}
+
+# Presence wrappers around one repeated field: list[X] | None upstream, where
+# None differs from []. Proto3 repeated fields have no presence, so the wire
+# carries optional Wrapper { repeated X <field> }. The validator reads the
+# wrapper as optional<list<X>> at the wrapper's own path.
+_LIST_PRESENCE_WRAPPERS: dict[str, str] = {
+    "ModelUsageList": "items",
 }
 
 # Proto messages that should be treated as leaf nodes (no recursive descent).
@@ -601,6 +613,8 @@ _RAW_FALLBACK_SUFFIXES: set[str] = {
     "picture_classification_preset_raw",
     "chunking_preset_raw",
     "chart_extraction_preset_raw",
+    "asr_preset_raw",
+    "step_raw",
     "torch_dtype_raw",
     "passes_raw",
     "triple_regions_raw",
@@ -1056,6 +1070,28 @@ def _collect_proto_fields(  # noqa: C901
                     _collect_proto_fields(
                         field.message_type,
                         prefix,
+                        max_depth,
+                        _depth + 1,
+                        _path_stack,
+                    )
+                )
+            continue
+
+        if (
+            field.type == descriptor_mod.FieldDescriptor.TYPE_MESSAGE
+            and field.message_type.name in _LIST_PRESENCE_WRAPPERS
+        ):
+            inner = field.message_type.fields_by_name[
+                _LIST_PRESENCE_WRAPPERS[field.message_type.name]
+            ]
+            result[path] = f"optional<{_normalize_proto_field(inner)}>"
+            if inner.type == descriptor_mod.FieldDescriptor.TYPE_MESSAGE and (
+                max_depth is None or _depth < max_depth
+            ):
+                result.update(
+                    _collect_proto_fields(
+                        inner.message_type,
+                        path,
                         max_depth,
                         _depth + 1,
                         _path_stack,

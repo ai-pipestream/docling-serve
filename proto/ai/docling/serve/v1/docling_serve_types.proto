@@ -56,6 +56,8 @@ enum InputFormat {
   INPUT_FORMAT_IWORK_NUMBERS = 36;
   // iCalendar / ICS (Pydantic InputFormat.CALENDAR; slim >= 2.150).
   INPUT_FORMAT_CALENDAR = 37;
+  // docling 2.157 MediaWiki wikitext (#5536).
+  INPUT_FORMAT_MEDIAWIKI = 38;
 }
 
 // Output format types for converted documents.
@@ -222,6 +224,8 @@ enum TaskType {
   TASK_TYPE_UNSPECIFIED = 0;
   TASK_TYPE_CONVERT = 1;
   TASK_TYPE_CHUNK = 2;
+  // Extraction task (serve v1.43.0 /v1/extract/source/async).
+  TASK_TYPE_EXTRACT = 3;
 }
 
 // QualityGrade mirrors docling's QualityGrade. Pydantic's "unspecified" member
@@ -271,6 +275,8 @@ enum ArtifactType {
   ARTIFACT_TYPE_RESOURCE_BUNDLE = 8;
   // Chunk export artifact (Pydantic literal "chunks").
   ARTIFACT_TYPE_CHUNKS = 9;
+  // Extraction result artifact (Pydantic literal "extraction").
+  ARTIFACT_TYPE_EXTRACTION = 10;
 }
 
 enum PictureClassificationLabel {
@@ -1079,6 +1085,29 @@ enum ChartExtractionPreset {
   CHART_EXTRACTION_PRESET_GRANITE_VISION_V4_MLX = 3;
 }
 
+// AsrPreset names an ASR preset id (ConvertDocumentsOptions.asr_preset).
+// DEFAULT is the admin-controlled "default" alias; the rest are the docling
+// InlineAsrOptions.list_preset_ids() ids. Unknown ids go on asr_preset_raw.
+enum AsrPreset {
+  ASR_PRESET_UNSPECIFIED = 0;
+  ASR_PRESET_DEFAULT = 1;
+  ASR_PRESET_GRANITE_SPEECH_5_0_2B = 2;
+  ASR_PRESET_GRANITE_SPEECH_5_0_470M_TURBOCTC = 3;
+  ASR_PRESET_GRANITE_SPEECH_5_0_470M_TURBOCTC_NC = 4;
+  ASR_PRESET_GRANITE_SPEECH_4_1_2B = 5;
+  ASR_PRESET_GRANITE_SPEECH_4_1_2B_PLUS = 6;
+  ASR_PRESET_NEMOTRON_SPEECH_STREAMING_EN_0_6B = 7;
+  ASR_PRESET_PARAKEET_CTC_1_1B = 8;
+  ASR_PRESET_GRANITE_4_0_1B_SPEECH = 9;
+  ASR_PRESET_NEMOTRON_3_5_ASR_STREAMING = 10;
+  ASR_PRESET_WHISPER_TINY = 11;
+  ASR_PRESET_WHISPER_BASE = 12;
+  ASR_PRESET_WHISPER_SMALL = 13;
+  ASR_PRESET_WHISPER_MEDIUM = 14;
+  ASR_PRESET_WHISPER_LARGE = 15;
+  ASR_PRESET_WHISPER_TURBO = 16;
+}
+
 message ConvertDocumentOptions {
   repeated InputFormat from_formats = 1;
   repeated OutputFormat to_formats = 2;
@@ -1184,6 +1213,9 @@ message ConvertDocumentOptions {
   // docling >=2.153.0 PdfBackendOptions. See PdfBackendOptions for what this
   // build can apply.
   optional PdfBackendOptions pdf_backend_options = 71;
+  // ASR preset for audio and video inputs (serve v1.43.0).
+  optional AsrPreset asr_preset = 72;
+  optional string asr_preset_raw = 73;
 }
 
 // PdfBackendOptions mirrors docling's PdfBackendOptions in field order.
@@ -1481,6 +1513,30 @@ message ProgressUpdateProcessed {
   repeated ProcessedDocsItem docs = 5;
 }
 
+// ModelUsageStep mirrors docling ModelUsageStep. Upstream carries the step as
+// a plain string so newer steps still parse; those go on step_raw.
+enum ModelUsageStep {
+  MODEL_USAGE_STEP_UNSPECIFIED = 0;
+  MODEL_USAGE_STEP_EXTRACTION = 1;
+}
+
+// ModelUsageItem mirrors docling ModelUsageItem: one model in one step.
+message ModelUsageItem {
+  ModelUsageStep step = 1;
+  optional string model = 2;
+  int64 num_predictions = 3;
+  int64 num_failed_predictions = 4;
+  optional int64 input_tokens = 5;
+  optional int64 output_tokens = 6;
+  optional string step_raw = 7;
+}
+
+// Presence wrapper: model_usage is list | None upstream, and None (the task
+// type does not report usage) differs from an empty list.
+message ModelUsageList {
+  repeated ModelUsageItem items = 1;
+}
+
 // DocumentCompletedItem mirrors docling's DocumentCompletedItem.
 message DocumentCompletedItem {
   string source = 1;
@@ -1495,6 +1551,7 @@ message DocumentCompletedItem {
   optional string error = 10;
   optional string status_raw = 11;
   optional string document_type_raw = 12;
+  optional ModelUsageList model_usage = 13;
 }
 
 // ProgressDocumentCompleted mirrors docling's ProgressDocumentCompleted.
@@ -1751,4 +1808,207 @@ message CapabilitiesResponse {
   PipelineCapabilities pipelines = 7;
   LimitsCapabilities limits = 8;
   FeatureCapabilities features = 9;
+  // Extraction presets; set only when the deployment runs extraction.
+  optional StageCapabilities extraction = 10;
+}
+
+// ============================================================================
+// Extraction (serve v1.43.0, docling extraction result schema 1.0.0)
+// ============================================================================
+
+// JsonNull is the JSON null arm of JsonValue.
+enum JsonNull {
+  JSON_NULL_VALUE = 0;
+}
+
+// JsonValue is one typed JSON value. Integers and floats stay distinct.
+// Integers outside int64 are rejected rather than coerced.
+message JsonValue {
+  oneof kind {
+    JsonNull null_value = 1;
+    bool bool_value = 2;
+    int64 int_value = 3;
+    double double_value = 4;
+    string string_value = 5;
+    JsonArray array_value = 6;
+    JsonObject object_value = 7;
+  }
+}
+
+// JsonObject is a JSON object (dict[str, JsonValue]).
+message JsonObject {
+  map<string, JsonValue> fields = 1;
+}
+
+// JsonArray is a JSON array (list[JsonValue]).
+message JsonArray {
+  repeated JsonValue values = 1;
+}
+
+// VlmStopReason mirrors docling VlmStopReason.
+enum VlmStopReason {
+  VLM_STOP_REASON_UNSPECIFIED = 0;
+  VLM_STOP_REASON_LENGTH = 1;
+  VLM_STOP_REASON_STOP_SEQUENCE = 2;
+  VLM_STOP_REASON_END_OF_SEQUENCE = 3;
+  VLM_STOP_REASON_CONTENT_FILTERED = 4;
+  VLM_STOP_REASON_REPETITION = 5;
+  VLM_STOP_REASON_INFERENCE_ERROR = 6;
+}
+
+// ExtractionValidationStatus mirrors the docling literal of the same name.
+enum ExtractionValidationStatus {
+  EXTRACTION_VALIDATION_STATUS_UNSPECIFIED = 0;
+  EXTRACTION_VALIDATION_STATUS_NOT_REQUESTED = 1;
+  EXTRACTION_VALIDATION_STATUS_NOT_RUN = 2;
+  EXTRACTION_VALIDATION_STATUS_PASSED = 3;
+  EXTRACTION_VALIDATION_STATUS_FAILED = 4;
+}
+
+// DocumentScope: the item covers the whole document.
+message DocumentScope {}
+
+// PageScope: the item covers one 1-indexed page.
+message PageScope {
+  int64 page_no = 1;
+}
+
+// ExtractionScope mirrors the docling scope union discriminated on kind.
+message ExtractionScope {
+  oneof kind {
+    DocumentScope document = 1;
+    PageScope page = 2;
+  }
+}
+
+// VlmInferenceMetadata mirrors docling VlmInferenceMetadata.
+message VlmInferenceMetadata {
+  double generation_time = 1;
+  optional int64 num_tokens = 2;
+  optional int64 input_tokens = 3;
+  optional int64 output_tokens = 4;
+  optional JsonObject usage = 5;
+  VlmStopReason stop_reason = 6;
+  optional string stop_reason_raw = 7;
+}
+
+// ExtractionItem mirrors docling ExtractionItem.
+message ExtractionItem {
+  ExtractionScope scope = 1;
+  optional JsonObject extracted_data = 2;
+  optional string raw_text = 3;
+  repeated ErrorItem errors = 4;
+  ExtractionValidationStatus validation_status = 5;
+  optional VlmInferenceMetadata inference_metadata = 6;
+  optional string validation_status_raw = 7;
+}
+
+// ExtractionDocumentResult mirrors docling ExtractionDocumentResult.
+message ExtractionDocumentResult {
+  string version = 1;
+  int64 source_index = 2;
+  string source_uri = 3;
+  string filename = 4;
+  ConversionStatus status = 5;
+  repeated ErrorItem errors = 6;
+  repeated ExtractionItem items = 7;
+  optional string status_raw = 8;
+}
+
+// ExtractionTaskResult mirrors docling ExtractionTaskResult (kind
+// "ExtractionResult"), the in-body extraction result envelope.
+message ExtractionTaskResult {
+  repeated ExtractionDocumentResult documents = 1;
+}
+
+
+// ---------------------------------------------------------------------------
+// Extraction request (serve v1.43 POST /v1/extract/source/async). Mirrors
+// docling.datamodel.service.requests.ExtractSourcesRequest. Omitted optional
+// fields keep the Pydantic defaults.
+// ---------------------------------------------------------------------------
+
+enum ExtractionOutputMode {
+  EXTRACTION_OUTPUT_MODE_UNSPECIFIED = 0;
+  EXTRACTION_OUTPUT_MODE_PROMPT_ONLY = 1;
+  EXTRACTION_OUTPUT_MODE_SCHEMA_CONSTRAINED = 2;
+}
+
+// docling.datamodel.extraction_options.ChannelSelection
+enum ExtractionChannelSelection {
+  EXTRACTION_CHANNEL_SELECTION_UNSPECIFIED = 0;
+  EXTRACTION_CHANNEL_SELECTION_AUTO = 1;
+  EXTRACTION_CHANNEL_SELECTION_IMAGE = 2;
+  EXTRACTION_CHANNEL_SELECTION_TEXT = 3;
+  EXTRACTION_CHANNEL_SELECTION_IMAGE_AND_TEXT = 4;
+}
+
+// ExtractDocumentsOptions.extraction_raw_text
+enum ExtractionRawTextPolicy {
+  EXTRACTION_RAW_TEXT_POLICY_UNSPECIFIED = 0;
+  EXTRACTION_RAW_TEXT_POLICY_ON_FAILURE = 1;
+  EXTRACTION_RAW_TEXT_POLICY_ALWAYS = 2;
+}
+
+// ExtractionVlmOptions.list_preset_ids()
+enum ExtractionPreset {
+  EXTRACTION_PRESET_UNSPECIFIED = 0;
+  EXTRACTION_PRESET_LIFT = 1;
+  EXTRACTION_PRESET_NUEXTRACT_3 = 2;
+  EXTRACTION_PRESET_NUEXTRACT_2B = 3;
+  EXTRACTION_PRESET_GRANITE_VISION_4_1 = 4;
+}
+
+// docling.datamodel.extraction_options.ExtractionPromptStyle
+enum ExtractionPromptStyle {
+  EXTRACTION_PROMPT_STYLE_UNSPECIFIED = 0;
+  EXTRACTION_PROMPT_STYLE_NUEXTRACT = 1;
+  EXTRACTION_PROMPT_STYLE_GRANITE_VISION = 2;
+}
+
+message ExtractionSpec {
+  optional JsonObject json_schema = 1;
+  optional JsonObject native_template = 2;
+  optional string instructions = 3;
+}
+
+// ExtractionVlmModelSpec extends VlmModelSpec.
+message ExtractionVlmModelSpec {
+  VlmModelSpec base = 1;
+  optional ExtractionPromptStyle prompt_style = 2;
+  optional string prompt_style_raw = 3;
+  optional bool accepts_image = 4;
+  optional bool accepts_text = 5;
+  optional bool requires_output_schema = 6;
+  optional string torch_dtype = 7;
+  optional string transformers_model_type = 8;
+  optional int64 max_input_tokens = 9;
+  optional JsonObject extra_processor_kwargs = 10;
+  optional JsonObject extra_chat_template_kwargs = 11;
+}
+
+message ExtractionVlmOptions {
+  BaseVlmEngineOptions engine_options = 1;
+  ExtractionVlmModelSpec model_spec = 2;
+  optional ExtractionOutputMode output_mode = 3;
+  optional double scale = 4;
+  optional int32 max_size = 5;
+}
+
+message ExtractDocumentsOptions {
+  optional ExtractionOutputMode extraction_output_mode = 1;
+  optional ExtractionPreset extraction_preset = 2;
+  optional string extraction_preset_raw = 3;
+  optional ExtractionVlmOptions extraction_custom_config = 4;
+  optional ExtractionChannelSelection extraction_input_channels = 5;
+  optional ai.docling.core.v1.IntSpan page_range = 6;
+  optional ExtractionRawTextPolicy extraction_raw_text = 7;
+}
+
+message ExtractDocumentRequest {
+  ExtractionSpec extraction_spec = 1;
+  repeated Source sources = 2;
+  ExtractDocumentsOptions options = 3;
+  optional Target target = 4;
+  repeated CallbackSpec callbacks = 5;
 }

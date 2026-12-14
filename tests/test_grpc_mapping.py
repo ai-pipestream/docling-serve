@@ -1,3 +1,5 @@
+from datetime import UTC
+
 import pytest
 
 from docling.datamodel.base_models import InputFormat, OutputFormat
@@ -1590,7 +1592,7 @@ def test_confidence_scores_from_proto_rejects_unknown_grade_raw():
 
 
 def test_profiling_item_maps_full_samples_alongside_totals():
-    from datetime import datetime, timezone
+    from datetime import datetime
     from types import SimpleNamespace
 
     from docling.datamodel.base_models import ConversionStatus
@@ -1604,7 +1606,7 @@ def test_profiling_item_maps_full_samples_alongside_totals():
             scope=ProfilingScope.DOCUMENT,
             count=2,
             times=[0.1, 0.2],
-            start_timestamps=[datetime(2026, 1, 1, tzinfo=timezone.utc)],
+            start_timestamps=[datetime(2026, 1, 1, tzinfo=UTC)],
         )
     }
     result = DocumentResultItem.model_construct(
@@ -1828,7 +1830,16 @@ def test_result_union_arms_cover_docling_task_result():
         "RemoteTargetResult",
         "ChunkedDocumentResult",
         "PresignedArtifactResult",
+        "ExtractionTaskResult",
     }, members
+    # ExtractionTaskResult is the extract task's union arm. It has its own typed
+    # message, round-tripped in tests/test_grpc_v143_parity.py.
+    from docling_serve.grpc.gen.ai.docling.serve.v1 import docling_serve_types_pb2
+
+    assert (
+        "ExtractionTaskResult"
+        in docling_serve_types_pb2.DESCRIPTOR.message_types_by_name
+    )
     # Same arms on the sync response so unary/async are symmetric.
     sync_arms = {
         f.message_type.name

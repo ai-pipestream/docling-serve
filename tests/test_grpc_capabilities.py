@@ -79,7 +79,11 @@ def test_capabilities_proto_field_numbers_and_presence():
         "pipelines",
         "limits",
         "features",
+        "extraction",
     ]
+    # serve v1.43 extraction stage capability, optional (absent when disabled).
+    assert number(pb.CapabilitiesResponse, "extraction") == 10
+    assert pb.CapabilitiesResponse.DESCRIPTOR.fields_by_name["extraction"].has_presence
     assert number(pb.LimitsCapabilities, "max_document_timeout") == 1
     assert number(pb.LimitsCapabilities, "max_images_scale") == 2
     assert number(pb.LimitsCapabilities, "max_sources_per_request") == 3

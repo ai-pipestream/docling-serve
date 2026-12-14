@@ -5,7 +5,7 @@ import warnings
 
 from ai.docling.serve.v1 import docling_serve_pb2 as ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2
 
-GRPC_GENERATED_VERSION = '1.86.0'
+GRPC_GENERATED_VERSION = '1.86.1'
 GRPC_VERSION = grpc.__version__
 _version_not_supported = False
 
@@ -102,6 +102,16 @@ class DoclingServeServiceStub:
                 '/ai.docling.serve.v1.DoclingServeService/GetChunkResult',
                 request_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetChunkResultRequest.SerializeToString,
                 response_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetChunkResultResponse.FromString,
+                _registered_method=True)
+        self.ExtractSourceAsync = channel.unary_unary(
+                '/ai.docling.serve.v1.DoclingServeService/ExtractSourceAsync',
+                request_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.ExtractSourceAsyncRequest.SerializeToString,
+                response_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.ExtractSourceAsyncResponse.FromString,
+                _registered_method=True)
+        self.GetExtractResult = channel.unary_unary(
+                '/ai.docling.serve.v1.DoclingServeService/GetExtractResult',
+                request_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetExtractResultRequest.SerializeToString,
+                response_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetExtractResultResponse.FromString,
                 _registered_method=True)
         self.ClearConverters = channel.unary_unary(
                 '/ai.docling.serve.v1.DoclingServeService/ClearConverters',
@@ -232,6 +242,21 @@ class DoclingServeServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ExtractSourceAsync(self, request, context):
+        """Mirror POST /v1/extract/source/async. Ray engine only; other engines
+        return UNIMPLEMENTED like the REST 501.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetExtractResult(self, request, context):
+        """Result of an extraction task (GET /v1/result for TaskType.EXTRACT).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ClearConverters(self, request, context):
         """Clear converters - mirrors GET /v1/clear/converters
         """
@@ -343,6 +368,16 @@ def add_DoclingServeServiceServicer_to_server(servicer, server):
                     servicer.GetChunkResult,
                     request_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetChunkResultRequest.FromString,
                     response_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetChunkResultResponse.SerializeToString,
+            ),
+            'ExtractSourceAsync': grpc.unary_unary_rpc_method_handler(
+                    servicer.ExtractSourceAsync,
+                    request_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.ExtractSourceAsyncRequest.FromString,
+                    response_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.ExtractSourceAsyncResponse.SerializeToString,
+            ),
+            'GetExtractResult': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetExtractResult,
+                    request_deserializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetExtractResultRequest.FromString,
+                    response_serializer=ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetExtractResultResponse.SerializeToString,
             ),
             'ClearConverters': grpc.unary_unary_rpc_method_handler(
                     servicer.ClearConverters,
@@ -708,6 +743,60 @@ class DoclingServeService:
             '/ai.docling.serve.v1.DoclingServeService/GetChunkResult',
             ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetChunkResultRequest.SerializeToString,
             ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetChunkResultResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ExtractSourceAsync(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/ai.docling.serve.v1.DoclingServeService/ExtractSourceAsync',
+            ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.ExtractSourceAsyncRequest.SerializeToString,
+            ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.ExtractSourceAsyncResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetExtractResult(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/ai.docling.serve.v1.DoclingServeService/GetExtractResult',
+            ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetExtractResultRequest.SerializeToString,
+            ai_dot_docling_dot_serve_dot_v1_dot_docling__serve__pb2.GetExtractResultResponse.FromString,
             options,
             channel_credentials,
             insecure,

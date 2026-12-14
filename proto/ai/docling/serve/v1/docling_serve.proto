@@ -55,6 +55,13 @@ service DoclingServeService {
   // Get chunk task result - mirrors GET /v1/result/{taskId} for chunk tasks
   rpc GetChunkResult(GetChunkResultRequest) returns (GetChunkResultResponse);
 
+  // Mirror POST /v1/extract/source/async. Ray engine only; other engines
+  // return UNIMPLEMENTED like the REST 501.
+  rpc ExtractSourceAsync(ExtractSourceAsyncRequest) returns (ExtractSourceAsyncResponse);
+
+  // Result of an extraction task (GET /v1/result for TaskType.EXTRACT).
+  rpc GetExtractResult(GetExtractResultRequest) returns (GetExtractResultResponse);
+
   // Clear converters - mirrors GET /v1/clear/converters
   rpc ClearConverters(ClearConvertersRequest) returns (ClearConvertersResponse);
 
@@ -231,6 +238,31 @@ message GetChunkResultResponse {
   oneof result {
     ChunkDocumentResponse response = 1;
     TaskFailureResult failure = 2;
+  }
+}
+
+// --- Extract ---
+
+message ExtractSourceAsyncRequest {
+  ExtractDocumentRequest request = 1;
+  // Accept-Extraction-Version header value.
+  optional string accept_extraction_version = 2;
+}
+
+message ExtractSourceAsyncResponse {
+  TaskStatusPollResponse response = 1;
+}
+
+message GetExtractResultRequest {
+  TaskResultRequest request = 1;
+}
+
+message GetExtractResultResponse {
+  oneof result {
+    ExtractionTaskResult response = 1;
+    RemoteTargetResult remote_target = 2;
+    PresignedArtifactResult presigned_artifacts = 3;
+    TaskFailureResult failure = 4;
   }
 }
 
