@@ -1920,3 +1920,95 @@ message ExtractionDocumentResult {
 message ExtractionTaskResult {
   repeated ExtractionDocumentResult documents = 1;
 }
+
+
+// ---------------------------------------------------------------------------
+// Extraction request (serve v1.43 POST /v1/extract/source/async). Mirrors
+// docling.datamodel.service.requests.ExtractSourcesRequest. Omitted optional
+// fields keep the Pydantic defaults.
+// ---------------------------------------------------------------------------
+
+enum ExtractionOutputMode {
+  EXTRACTION_OUTPUT_MODE_UNSPECIFIED = 0;
+  EXTRACTION_OUTPUT_MODE_PROMPT_ONLY = 1;
+  EXTRACTION_OUTPUT_MODE_SCHEMA_CONSTRAINED = 2;
+}
+
+// docling.datamodel.extraction_options.ChannelSelection
+enum ExtractionChannelSelection {
+  EXTRACTION_CHANNEL_SELECTION_UNSPECIFIED = 0;
+  EXTRACTION_CHANNEL_SELECTION_AUTO = 1;
+  EXTRACTION_CHANNEL_SELECTION_IMAGE = 2;
+  EXTRACTION_CHANNEL_SELECTION_TEXT = 3;
+  EXTRACTION_CHANNEL_SELECTION_IMAGE_AND_TEXT = 4;
+}
+
+// ExtractDocumentsOptions.extraction_raw_text
+enum ExtractionRawTextPolicy {
+  EXTRACTION_RAW_TEXT_POLICY_UNSPECIFIED = 0;
+  EXTRACTION_RAW_TEXT_POLICY_ON_FAILURE = 1;
+  EXTRACTION_RAW_TEXT_POLICY_ALWAYS = 2;
+}
+
+// ExtractionVlmOptions.list_preset_ids()
+enum ExtractionPreset {
+  EXTRACTION_PRESET_UNSPECIFIED = 0;
+  EXTRACTION_PRESET_LIFT = 1;
+  EXTRACTION_PRESET_NUEXTRACT_3 = 2;
+  EXTRACTION_PRESET_NUEXTRACT_2B = 3;
+  EXTRACTION_PRESET_GRANITE_VISION_4_1 = 4;
+}
+
+// docling.datamodel.extraction_options.ExtractionPromptStyle
+enum ExtractionPromptStyle {
+  EXTRACTION_PROMPT_STYLE_UNSPECIFIED = 0;
+  EXTRACTION_PROMPT_STYLE_NUEXTRACT = 1;
+  EXTRACTION_PROMPT_STYLE_GRANITE_VISION = 2;
+}
+
+message ExtractionSpec {
+  optional JsonObject json_schema = 1;
+  optional JsonObject native_template = 2;
+  optional string instructions = 3;
+}
+
+// ExtractionVlmModelSpec extends VlmModelSpec.
+message ExtractionVlmModelSpec {
+  VlmModelSpec base = 1;
+  optional ExtractionPromptStyle prompt_style = 2;
+  optional string prompt_style_raw = 3;
+  optional bool accepts_image = 4;
+  optional bool accepts_text = 5;
+  optional bool requires_output_schema = 6;
+  optional string torch_dtype = 7;
+  optional string transformers_model_type = 8;
+  optional int64 max_input_tokens = 9;
+  optional JsonObject extra_processor_kwargs = 10;
+  optional JsonObject extra_chat_template_kwargs = 11;
+}
+
+message ExtractionVlmOptions {
+  BaseVlmEngineOptions engine_options = 1;
+  ExtractionVlmModelSpec model_spec = 2;
+  optional ExtractionOutputMode output_mode = 3;
+  optional double scale = 4;
+  optional int32 max_size = 5;
+}
+
+message ExtractDocumentsOptions {
+  optional ExtractionOutputMode extraction_output_mode = 1;
+  optional ExtractionPreset extraction_preset = 2;
+  optional string extraction_preset_raw = 3;
+  optional ExtractionVlmOptions extraction_custom_config = 4;
+  optional ExtractionChannelSelection extraction_input_channels = 5;
+  optional ai.docling.core.v1.IntSpan page_range = 6;
+  optional ExtractionRawTextPolicy extraction_raw_text = 7;
+}
+
+message ExtractDocumentRequest {
+  ExtractionSpec extraction_spec = 1;
+  repeated Source sources = 2;
+  ExtractDocumentsOptions options = 3;
+  optional Target target = 4;
+  repeated CallbackSpec callbacks = 5;
+}

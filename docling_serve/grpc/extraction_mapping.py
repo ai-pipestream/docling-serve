@@ -466,3 +466,239 @@ def extraction_task_result_from_proto(
     return ExtractionTaskResult(
         documents=[extraction_document_from_proto(d) for d in message.documents]
     )
+
+
+# -------------------- extraction request (proto -> service model) --------------------
+
+_OUTPUT_MODE_FROM = {
+    pb.EXTRACTION_OUTPUT_MODE_PROMPT_ONLY: "prompt_only",
+    pb.EXTRACTION_OUTPUT_MODE_SCHEMA_CONSTRAINED: "schema_constrained",
+}
+_CHANNEL_FROM = {
+    pb.EXTRACTION_CHANNEL_SELECTION_AUTO: "auto",
+    pb.EXTRACTION_CHANNEL_SELECTION_IMAGE: "image",
+    pb.EXTRACTION_CHANNEL_SELECTION_TEXT: "text",
+    pb.EXTRACTION_CHANNEL_SELECTION_IMAGE_AND_TEXT: "image_and_text",
+}
+_RAW_TEXT_FROM = {
+    pb.EXTRACTION_RAW_TEXT_POLICY_ON_FAILURE: "on_failure",
+    pb.EXTRACTION_RAW_TEXT_POLICY_ALWAYS: "always",
+}
+_EXTRACTION_PRESET_FROM = {
+    pb.EXTRACTION_PRESET_LIFT: "lift",
+    pb.EXTRACTION_PRESET_NUEXTRACT_3: "nuextract_3",
+    pb.EXTRACTION_PRESET_NUEXTRACT_2B: "nuextract_2b",
+    pb.EXTRACTION_PRESET_GRANITE_VISION_4_1: "granite_vision_4_1",
+}
+_PROMPT_STYLE_FROM = {
+    pb.EXTRACTION_PROMPT_STYLE_NUEXTRACT: "nuextract",
+    pb.EXTRACTION_PROMPT_STYLE_GRANITE_VISION: "granite_vision",
+}
+
+
+def _required_enum(table: dict, value: int, field: str) -> str:
+    try:
+        return table[value]
+    except KeyError:
+        raise ValueError(f"{field} is unspecified or unknown ({value})") from None
+
+
+def _enum_or_raw(table: dict, value: int, raw: str, field: str) -> str:
+    if value == 0:
+        if not raw:
+            raise ValueError(f"{field} is unspecified")
+        return raw
+    mapped = _required_enum(table, value, field)
+    if raw and raw != mapped:
+        raise ValueError(f"{field} ({mapped}) and {field}_raw ({raw}) disagree")
+    return mapped
+
+
+def extraction_spec_to_proto(spec) -> pb.ExtractionSpec:
+    message = pb.ExtractionSpec()
+    if spec.json_schema is not None:
+        message.json_schema.CopyFrom(json_object_to_proto(spec.json_schema))
+    if spec.native_template is not None:
+        message.native_template.CopyFrom(json_object_to_proto(spec.native_template))
+    if spec.instructions is not None:
+        message.instructions = spec.instructions
+    return message
+
+
+def extraction_spec_from_proto(message: pb.ExtractionSpec):
+    from docling.datamodel.extraction import ExtractionSpec as _ExtractionSpec
+
+    data: dict = {}
+    if message.HasField("json_schema"):
+        data["json_schema"] = json_object_from_proto(message.json_schema)
+    if message.HasField("native_template"):
+        data["native_template"] = json_object_from_proto(message.native_template)
+    if message.HasField("instructions"):
+        data["instructions"] = message.instructions
+    return _ExtractionSpec(**data)
+
+
+def extraction_vlm_options_from_proto(message: pb.ExtractionVlmOptions):
+    from docling.datamodel.extraction_options import (
+        ExtractionVlmModelSpec,
+        ExtractionVlmOptions,
+    )
+
+    from docling_serve.grpc.mapping import (
+        AutoInlineVlmEngineOptions,
+        BaseVlmEngineOptions,
+        MlxVlmEngineOptions,
+        TransformersVlmEngineOptions,
+        VllmVlmEngineOptions,
+        VlmEngineType,
+        _map_vlm_engine_type,
+        _to_base_vlm_engine_options,
+        _to_vlm_model_spec,
+    )
+
+    field = "extraction_custom_config"
+    if (
+        not message.HasField("engine_options")
+        or _map_vlm_engine_type(message.engine_options.engine_type) is None
+    ):
+        raise ValueError(f"{field}.engine_options.engine_type is required")
+    spec = message.model_spec
+    if (
+        not message.HasField("model_spec")
+        or not spec.base.name
+        or not spec.base.default_repo_id
+    ):
+        raise ValueError(f"{field}.model_spec.base requires name and default_repo_id")
+    base = _to_vlm_model_spec(spec.base)
+    spec_data: dict = {
+        name: getattr(base, name)
+        for name in type(base).model_fields
+        if name in base.model_fields_set
+    }
+    if spec.HasField("prompt_style") or spec.HasField("prompt_style_raw"):
+        spec_data["prompt_style"] = _enum_or_raw(
+            _PROMPT_STYLE_FROM,
+            spec.prompt_style,
+            spec.prompt_style_raw,
+            f"{field}.model_spec.prompt_style",
+        )
+    for name in (
+        "accepts_image",
+        "accepts_text",
+        "requires_output_schema",
+        "torch_dtype",
+        "transformers_model_type",
+        "max_input_tokens",
+    ):
+        if spec.HasField(name):
+            spec_data[name] = getattr(spec, name)
+    for name in ("extra_processor_kwargs", "extra_chat_template_kwargs"):
+        if spec.HasField(name):
+            spec_data[name] = json_object_from_proto(getattr(spec, name))
+    engine_options = _to_base_vlm_engine_options(message.engine_options)
+    if type(engine_options) is BaseVlmEngineOptions:
+        # ExtractionVlmOptions requires the concrete inline engine class
+        # (e.g. TransformersVlmEngineOptions); defaults match the base.
+        concrete = {
+            VlmEngineType.AUTO_INLINE: AutoInlineVlmEngineOptions,
+            VlmEngineType.TRANSFORMERS: TransformersVlmEngineOptions,
+            VlmEngineType.MLX: MlxVlmEngineOptions,
+            VlmEngineType.VLLM: VllmVlmEngineOptions,
+        }.get(engine_options.engine_type)
+        if concrete is not None:
+            engine_options = concrete()
+    data: dict = {
+        "engine_options": engine_options,
+        "model_spec": ExtractionVlmModelSpec(**spec_data),
+    }
+    if message.HasField("output_mode"):
+        data["output_mode"] = _required_enum(
+            _OUTPUT_MODE_FROM, message.output_mode, f"{field}.output_mode"
+        )
+    if message.HasField("scale"):
+        data["scale"] = message.scale
+    if message.HasField("max_size"):
+        data["max_size"] = message.max_size
+    return ExtractionVlmOptions(**data)
+
+
+def extract_options_from_proto(message: pb.ExtractDocumentsOptions):
+    from docling.datamodel.service.options import ExtractDocumentsOptions
+
+    data: dict = {}
+    if message.HasField("extraction_output_mode"):
+        data["extraction_output_mode"] = _required_enum(
+            _OUTPUT_MODE_FROM, message.extraction_output_mode, "extraction_output_mode"
+        )
+    if message.HasField("extraction_preset") or message.HasField(
+        "extraction_preset_raw"
+    ):
+        data["extraction_preset"] = _enum_or_raw(
+            _EXTRACTION_PRESET_FROM,
+            message.extraction_preset,
+            message.extraction_preset_raw,
+            "extraction_preset",
+        )
+    if message.HasField("extraction_custom_config"):
+        data["extraction_custom_config"] = extraction_vlm_options_from_proto(
+            message.extraction_custom_config
+        )
+    if message.HasField("extraction_input_channels"):
+        data["extraction_input_channels"] = _required_enum(
+            _CHANNEL_FROM,
+            message.extraction_input_channels,
+            "extraction_input_channels",
+        )
+    if message.HasField("page_range"):
+        data["page_range"] = (message.page_range.start, message.page_range.end)
+    if message.HasField("extraction_raw_text"):
+        data["extraction_raw_text"] = _required_enum(
+            _RAW_TEXT_FROM, message.extraction_raw_text, "extraction_raw_text"
+        )
+    return ExtractDocumentsOptions(**data)
+
+
+def extract_sources_request_from_proto(message: pb.ExtractDocumentRequest):
+    """Map ExtractDocumentRequest to the REST ExtractSourcesRequest model."""
+    from docling.datamodel.service.requests import ExtractSourcesRequest
+
+    from docling_serve.grpc.mapping import to_callbacks, to_task_sources, to_task_target
+
+    if not message.HasField("extraction_spec"):
+        raise ValueError("extraction_spec is required")
+    data: dict = {
+        "extraction_spec": extraction_spec_from_proto(message.extraction_spec),
+        "sources": to_task_sources(message.sources),
+        "options": extract_options_from_proto(message.options),
+        "callbacks": to_callbacks(message.callbacks),
+    }
+    if message.HasField("target"):
+        data["target"] = to_task_target(message.target)
+    return ExtractSourcesRequest(**data)
+
+
+def set_extract_result(message, task_result) -> None:
+    """Fill GetExtractResultResponse.result from a finished extract task."""
+    from docling.datamodel.service.responses import (
+        ExtractionTaskResult as _ExtractionTaskResult,
+        PresignedArtifactResult,
+        RemoteTargetResult,
+    )
+
+    from docling_serve.grpc.mapping import (
+        UnexpectedResultType,
+        presigned_result_to_proto,
+        remote_target_result_to_proto,
+    )
+
+    result = task_result.result
+    if isinstance(result, _ExtractionTaskResult):
+        message.response.CopyFrom(extraction_task_result_to_proto(result))
+    elif isinstance(result, RemoteTargetResult):
+        message.remote_target.CopyFrom(remote_target_result_to_proto(task_result))
+    elif isinstance(result, PresignedArtifactResult):
+        message.presigned_artifacts.CopyFrom(presigned_result_to_proto(task_result))
+    else:
+        raise UnexpectedResultType(
+            f"Extract task produced {type(result).__name__}; expected an extraction result."
+        )
