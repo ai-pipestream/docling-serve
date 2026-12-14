@@ -11,7 +11,12 @@ from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExp
 from opentelemetry.propagate import extract, inject
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-from opentelemetry.sdk.resources import SERVICE_INSTANCE_ID, SERVICE_NAME, Resource
+from opentelemetry.sdk.resources import (
+    SERVICE_INSTANCE_ID,
+    SERVICE_NAME,
+    OTELResourceDetector,
+    Resource,
+)
 from opentelemetry.trace import SpanKind, Status, StatusCode
 
 logger = logging.getLogger(__name__)
@@ -144,7 +149,9 @@ def setup_rq_worker_metrics(
         return None
 
     resource = Resource.create({SERVICE_NAME: service_name})
-    if SERVICE_INSTANCE_ID not in resource.attributes:
+    # opentelemetry-sdk >= 1.46 fills service.instance.id with a random UUID,
+    # so only an id set through OTEL_RESOURCE_ATTRIBUTES overrides the worker name.
+    if SERVICE_INSTANCE_ID not in OTELResourceDetector().detect().attributes:
         resource = resource.merge(Resource({SERVICE_INSTANCE_ID: service_instance_id}))
     provider = MeterProvider(
         resource=resource,
