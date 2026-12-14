@@ -1424,7 +1424,7 @@ wheels = [
 [[package]]
 name = "docling-jobkit"
 version = "3.11.0"
-source = { git = "https://github.com/ai-pipestream/docling-jobkit?rev=8b18cf298e556630b7e309c92609dd415bd99b45#8b18cf298e556630b7e309c92609dd415bd99b45" }
+source = { git = "https://github.com/ai-pipestream/docling-jobkit?rev=98c29809d1c155ac7d09ed92917a778b396a729c#98c29809d1c155ac7d09ed92917a778b396a729c" }
 dependencies = [
     { name = "boto3", marker = "(python_full_version < '3.15' and platform_machine != 'x86_64') or (python_full_version < '3.15' and sys_platform != 'darwin') or (extra == 'group-13-docling-serve-cpu' and extra == 'group-13-docling-serve-cu132') or (extra == 'group-13-docling-serve-cpu' and extra == 'group-13-docling-serve-pypi') or (extra == 'group-13-docling-serve-cpu' and extra == 'group-13-docling-serve-rocm') or (extra == 'group-13-docling-serve-cpu' and extra == 'group-13-docling-serve-rocm101-gfx1151') or (extra == 'group-13-docling-serve-cpu' and extra == 'group-13-docling-serve-rocm72') or (extra == 'group-13-docling-serve-cu132' and extra == 'group-13-docling-serve-pypi') or (extra == 'group-13-docling-serve-cu132' and extra == 'group-13-docling-serve-rocm') or (extra == 'group-13-docling-serve-cu132' and extra == 'group-13-docling-serve-rocm101-gfx1151') or (extra == 'group-13-docling-serve-cu132' and extra == 'group-13-docling-serve-rocm72') or (extra == 'group-13-docling-serve-pypi' and extra == 'group-13-docling-serve-rocm') or (extra == 'group-13-docling-serve-pypi' and extra == 'group-13-docling-serve-rocm101-gfx1151') or (extra == 'group-13-docling-serve-pypi' and extra == 'group-13-docling-serve-rocm72') or (extra == 'group-13-docling-serve-rocm' and extra == 'group-13-docling-serve-rocm101-gfx1151') or (extra == 'group-13-docling-serve-rocm' and extra == 'group-13-docling-serve-rocm72') or (extra == 'group-13-docling-serve-rocm101-gfx1151' and extra == 'group-13-docling-serve-rocm72')" },
     { name = "docling-core", marker = "(python_full_version < '3.15' and platform_machine != 'x86_64') or (python_full_version < '3.15' and sys_platform != 'darwin') or (extra == 'group-13-docling-serve-cpu' and extra == 'group-13-docling-serve-cu132') or (extra == 'group-13-docling-serve-cpu' and extra == 'group-13-docling-serve-pypi') or (extra == 'group-13-docling-serve-cpu' and extra == 'group-13-docling-serve-rocm') or (extra == 'group-13-docling-serve-cpu' and extra == 'group-13-docling-serve-rocm101-gfx1151') or (extra == 'group-13-docling-serve-cpu' and extra == 'group-13-docling-serve-rocm72') or (extra == 'group-13-docling-serve-cu132' and extra == 'group-13-docling-serve-pypi') or (extra == 'group-13-docling-serve-cu132' and extra == 'group-13-docling-serve-rocm') or (extra == 'group-13-docling-serve-cu132' and extra == 'group-13-docling-serve-rocm101-gfx1151') or (extra == 'group-13-docling-serve-cu132' and extra == 'group-13-docling-serve-rocm72') or (extra == 'group-13-docling-serve-pypi' and extra == 'group-13-docling-serve-rocm') or (extra == 'group-13-docling-serve-pypi' and extra == 'group-13-docling-serve-rocm101-gfx1151') or (extra == 'group-13-docling-serve-pypi' and extra == 'group-13-docling-serve-rocm72') or (extra == 'group-13-docling-serve-rocm' and extra == 'group-13-docling-serve-rocm101-gfx1151') or (extra == 'group-13-docling-serve-rocm' and extra == 'group-13-docling-serve-rocm72') or (extra == 'group-13-docling-serve-rocm101-gfx1151' and extra == 'group-13-docling-serve-rocm72')" },
@@ -1641,7 +1641,7 @@ typecheck = [
 [package.metadata]
 requires-dist = [
     { name = "docling-core", git = "https://github.com/ai-pipestream/docling-core?rev=6d0b2db3a50becb608f58282473570b83d10add8" },
-    { name = "docling-jobkit", extras = ["rq", "ray", "vlm", "azure", "gcloudstorage", "gdrive"], git = "https://github.com/ai-pipestream/docling-jobkit?rev=8b18cf298e556630b7e309c92609dd415bd99b45" },
+    { name = "docling-jobkit", extras = ["rq", "ray", "vlm", "azure", "gcloudstorage", "gdrive"], git = "https://github.com/ai-pipestream/docling-jobkit?rev=98c29809d1c155ac7d09ed92917a778b396a729c" },
     { name = "docling-mcp", specifier = ">=1.0.0" },
     { name = "docling-slim", extras = ["standard", "service-client", "models-remote", "format-opendocument"], specifier = ">=2.159.0,<3.0.0" },
     { name = "easyocr", marker = "extra == 'easyocr'", specifier = ">=1.7" },
@@ -1685,7 +1685,7 @@ cu132 = [
 ]
 dev = [
     { name = "asgi-lifespan", specifier = "~=2.0" },
-    { name = "docling-jobkit", git = "https://github.com/ai-pipestream/docling-jobkit?rev=8b18cf298e556630b7e309c92609dd415bd99b45" },
+    { name = "docling-jobkit", git = "https://github.com/ai-pipestream/docling-jobkit?rev=98c29809d1c155ac7d09ed92917a778b396a729c" },
     { name = "grpcio-tools", specifier = ">=1.80.0" },
     { name = "httpx" },
     { name = "hypothesis", specifier = ">=6,<7" },

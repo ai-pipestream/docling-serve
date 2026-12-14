@@ -205,7 +205,7 @@ docling-core = { git = "https://github.com/ai-pipestream/docling-core", rev = "6
 # Fork jobkit: fails a chunk task when the chunker raises for every document
 # (ai-pipestream/docling-jobkit#1) and forwards typed PdfBackendOptions onto
 # PdfFormatOption.backend_options (ai-pipestream/gRParse#521).
-docling-jobkit = { git = "https://github.com/ai-pipestream/docling-jobkit", rev = "8b18cf298e556630b7e309c92609dd415bd99b45" }
+docling-jobkit = { git = "https://github.com/ai-pipestream/docling-jobkit", rev = "98c29809d1c155ac7d09ed92917a778b396a729c" }
 
 triton-rocm = [
     { index = "pytorch-rocm72", group = "rocm72", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" }
