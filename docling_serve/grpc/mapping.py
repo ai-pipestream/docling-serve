@@ -159,6 +159,7 @@ _PRESET_SPECS: tuple[tuple[str, object, str], ...] = (
         docling_serve_types_pb2.ChartExtractionPreset,
         "CHART_EXTRACTION_PRESET_",
     ),
+    ("asr_preset", docling_serve_types_pb2.AsrPreset, "ASR_PRESET_"),
 )
 
 
@@ -303,6 +304,7 @@ def _map_input_format(value: int) -> Optional[InputFormat]:
         "INPUT_FORMAT_MHTML": InputFormat.MHTML,
         "INPUT_FORMAT_AFP": InputFormat.AFP,
         "INPUT_FORMAT_CALENDAR": InputFormat.CALENDAR,
+        "INPUT_FORMAT_MEDIAWIKI": InputFormat.MEDIAWIKI,
     }
     return mapping.get(name)
 
@@ -1599,6 +1601,7 @@ def to_convert_options(  # noqa: C901
         "table_structure_preset",
         "layout_preset",
         "picture_classification_preset",
+        "asr_preset",
     ):
         preset_id = _preset_from_proto(proto_options, preset_field)
         if preset_id is not None:
@@ -1975,11 +1978,13 @@ _ARTIFACT_TYPE_TO_PROTO = {
         docling_serve_types_pb2.ArtifactType.ARTIFACT_TYPE_RESOURCE_BUNDLE
     ),
     "chunks": docling_serve_types_pb2.ArtifactType.ARTIFACT_TYPE_CHUNKS,
+    "extraction": docling_serve_types_pb2.ArtifactType.ARTIFACT_TYPE_EXTRACTION,
 }
 
 _TASK_TYPE_TO_PROTO = {
     TaskType.CONVERT.value: docling_serve_types_pb2.TaskType.TASK_TYPE_CONVERT,
     TaskType.CHUNK.value: docling_serve_types_pb2.TaskType.TASK_TYPE_CHUNK,
+    TaskType.EXTRACT.value: docling_serve_types_pb2.TaskType.TASK_TYPE_EXTRACT,
 }
 
 
@@ -2608,6 +2613,29 @@ def _lookup_enum(mapping: dict[str, int], value: str, label: str) -> int:
     return tag
 
 
+def _stage_capabilities_to_proto(stage) -> docling_serve_types_pb2.StageCapabilities:
+    pb_presets = []
+    for preset in stage.presets:
+        pb_preset = docling_serve_types_pb2.PresetInfo(
+            id=preset.id,
+            name=preset.name,
+            source=_lookup_enum(
+                _PRESET_SOURCE_TO_PROTO, preset.source, "preset source"
+            ),
+        )
+        if preset.description is not None:
+            pb_preset.description = preset.description
+        pb_presets.append(pb_preset)
+    pb_stage = docling_serve_types_pb2.StageCapabilities(
+        option=stage.option,
+        default=stage.default,
+        presets=pb_presets,
+    )
+    if stage.custom_config_option is not None:
+        pb_stage.custom_config_option = stage.custom_config_option
+    return pb_stage
+
+
 def capabilities_to_proto(
     caps: CapabilitiesResponse,
 ) -> docling_serve_types_pb2.CapabilitiesResponse:
@@ -2630,28 +2658,10 @@ def capabilities_to_proto(
         websocket=caps.features.websocket,
     )
 
-    stages: dict[str, docling_serve_types_pb2.StageCapabilities] = {}
-    for stage_name, stage in caps.stages.items():
-        pb_presets = []
-        for preset in stage.presets:
-            pb_preset = docling_serve_types_pb2.PresetInfo(
-                id=preset.id,
-                name=preset.name,
-                source=_lookup_enum(
-                    _PRESET_SOURCE_TO_PROTO, preset.source, "preset source"
-                ),
-            )
-            if preset.description is not None:
-                pb_preset.description = preset.description
-            pb_presets.append(pb_preset)
-        pb_stage = docling_serve_types_pb2.StageCapabilities(
-            option=stage.option,
-            default=stage.default,
-            presets=pb_presets,
-        )
-        if stage.custom_config_option is not None:
-            pb_stage.custom_config_option = stage.custom_config_option
-        stages[stage_name] = pb_stage
+    stages: dict[str, docling_serve_types_pb2.StageCapabilities] = {
+        stage_name: _stage_capabilities_to_proto(stage)
+        for stage_name, stage in caps.stages.items()
+    }
 
     pb_caps = docling_serve_types_pb2.CapabilitiesResponse(
         versions=caps.versions or {},
@@ -2681,6 +2691,8 @@ def capabilities_to_proto(
         limits=limits,
         features=features,
     )
+    if caps.extraction is not None:
+        pb_caps.extraction.CopyFrom(_stage_capabilities_to_proto(caps.extraction))
     return pb_caps
 
 

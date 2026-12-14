@@ -23,6 +23,7 @@ from docling_serve.policy import (
     normalize_convert_options,
     validate_callbacks,
     validate_convert_options,
+    validate_server_identity,
     validate_source_kinds,
     validate_source_target_pairing,
     validate_target_kind,
@@ -87,6 +88,9 @@ def validate_request(
 
     try:
         validate_source_target_pairing(sources, target, policy)
+        # serve #831: a source or target without its own credentials would act
+        # with the server identity. Same rule and text as REST.
+        validate_server_identity(sources, [target], policy)
     except HTTPException as exc:
         return str(exc.detail)
 
