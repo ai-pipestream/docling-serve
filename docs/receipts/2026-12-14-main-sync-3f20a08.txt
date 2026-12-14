@@ -1,0 +1,39 @@
+docling-serve fork sync receipt, 2026-12-14 (ET)
+Upstream: docling-project/docling-serve main 3f20a08 (v1.43.0)
+Branch: sync/upstream-2026-12-14
+  303db4c merge upstream/main (conflicts: app.py imports, pyproject, test_batch_endpoint,
+          test_capabilities; uv.lock re-resolved)
+  8af0b66 grpcio 1.86.1 to match grpcio-reflection (tests/test_grpc_reflection_compat.py, 2)
+  e082bb8 regenerated gRPC parity goldens (docling/slim 2.159.0, serve 1.43.0)
+  0dd1d0b typed v1.43 parity: MEDIAWIKI=38, TASK_TYPE_EXTRACT=3, ARTIFACT_TYPE_EXTRACTION=10,
+          AsrPreset enum + asr_preset=72/asr_preset_raw=73, model_usage=13 (ModelUsageList
+          presence), CapabilitiesResponse.extraction=10, recursive JsonValue extraction result
+          types; #831 validate_server_identity on gRPC convert/chunk
+          (tests/test_grpc_v143_parity.py, 35)
+  dc98671 ExtractSourceAsync / GetExtractResult RPCs, typed ExtractDocumentRequest;
+          Ray only else UNIMPLEMENTED; validate_extract_request, check_request_version,
+          validate_config, validate_server_identity; enqueue TaskType.EXTRACT
+          (tests/test_grpc_extract_rpcs.py, 13)
+  0a80909 pins: docling-core 6d0b2db (ai-pipestream/docling-core#12),
+          docling-jobkit 98c2980 (ai-pipestream/docling-jobkit#2); uv lock
+  9c6fe7b fix(rq): otel-sdk 1.46.1 (lock moved from 1.45.2) adds a random service.instance.id,
+          hiding the worker-name fallback; only OTEL_RESOURCE_ATTRIBUTES overrides now
+          (tests/test_rq_otel_instance_id.py, 3; fails on old code)
+
+Host: krick-1, CPU only, HF_TOKEN unset, uv sync --group cpu --no-group pypi --extra rapidocr
+--extra easyocr, live server 127.0.0.1:5001, redis:7 on 6379 (TEST_REDIS_URL),
+tesseract 5.5.0 with eng/osd/spa/fra/deu.
+
+Runs (pytest --maxfail=0 -q -rA tests):
+  run 1 (merge only): 14 failed, 957 passed, 7 skipped, 10 errors (grpcio mismatch, tesseract missing)
+  run 2 (parity, old jobkit pin): 3 failed, 1007 passed, 7 skipped, 8 errors
+        (tesseract spa missing, capabilities field-order test, results_clear in-suite)
+  run 3 (RPCs + final pins): 1030 passed, 8 skipped, 0 failed
+  TEST_REDIS_URL found test_worker_cli_exports_on_shutdown_without_traces[True-True-None]
+        failing (merged-only, otel 1.46) -> fixed 9c6fe7b
+  run 4 (head 9c6fe7b, TEST_REDIS_URL set): 1040 passed, 1 skipped, 0 failed, EXIT=0 (730 s)
+  Remaining skip: tests/test_grpc_serve.py:387 "API key not configured" (the live server
+        in this suite runs without an API key; the API-key path is covered by
+        test_api_key_validation, which passed)
+ruff check: no findings outside generated docling_serve/grpc/gen (same as fork main).
+Logs (krick-1 ~/grok-work/sync-1214/): serve-tests-1..4.log, serve-redis4.log, serve-lock3.log
