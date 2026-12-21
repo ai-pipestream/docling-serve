@@ -259,7 +259,7 @@ message GetExtractResultRequest {
 
 message GetExtractResultResponse {
   oneof result {
-    ExtractionTaskResult response = 1;
+    ExtractDocumentResponse response = 1;
     RemoteTargetResult remote_target = 2;
     PresignedArtifactResult presigned_artifacts = 3;
     TaskFailureResult failure = 4;

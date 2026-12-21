@@ -210,6 +210,16 @@ enum TransformersModelType {
   TRANSFORMERS_MODEL_TYPE_AUTOMODEL_CAUSALLM = 3;
 }
 
+// AcceleratorDevice mirrors docling.datamodel.accelerator_options.AcceleratorDevice.
+enum AcceleratorDevice {
+  ACCELERATOR_DEVICE_UNSPECIFIED = 0;
+  ACCELERATOR_DEVICE_AUTO = 1;
+  ACCELERATOR_DEVICE_CPU = 2;
+  ACCELERATOR_DEVICE_CUDA = 3;
+  ACCELERATOR_DEVICE_MPS = 4;
+  ACCELERATOR_DEVICE_XPU = 5;
+}
+
 // Async task status.
 enum TaskStatus {
   TASK_STATUS_UNSPECIFIED = 0;
@@ -1938,9 +1948,22 @@ message ExtractionDocumentResult {
 }
 
 // ExtractionTaskResult mirrors docling ExtractionTaskResult (kind
-// "ExtractionResult"), the in-body extraction result envelope.
+// "ExtractionResult"), the in-body extraction result.
 message ExtractionTaskResult {
   repeated ExtractionDocumentResult documents = 1;
+}
+
+// ExtractDocumentResponse mirrors the REST extract response body
+// (GET /v1/result for TaskType.EXTRACT). Counts and processing_time come
+// from the finished DoclingTaskResult; documents come from ExtractionTaskResult.
+message ExtractDocumentResponse {
+  int64 num_converted = 1;
+  int64 num_succeeded = 2;
+  int64 num_partially_succeeded = 3;
+  int64 num_failed = 4;
+  string version = 5;
+  repeated ExtractionDocumentResult documents = 6;
+  double processing_time = 7;
 }
 
 // ---------------------------------------------------------------------------
@@ -1987,6 +2010,20 @@ enum ExtractionPromptStyle {
   EXTRACTION_PROMPT_STYLE_GRANITE_VISION = 2;
 }
 
+// ExtractionVlmModelSpec.preparation (Literal["nuextract", "generic_chat"]).
+enum ExtractionPreparation {
+  EXTRACTION_PREPARATION_UNSPECIFIED = 0;
+  EXTRACTION_PREPARATION_NUEXTRACT = 1;
+  EXTRACTION_PREPARATION_GENERIC_CHAT = 2;
+}
+
+// ExtractionVlmModelSpec.local_preprocessing (Literal["processor", "tokenizer_qwen"]).
+enum ExtractionLocalPreprocessing {
+  EXTRACTION_LOCAL_PREPROCESSING_UNSPECIFIED = 0;
+  EXTRACTION_LOCAL_PREPROCESSING_PROCESSOR = 1;
+  EXTRACTION_LOCAL_PREPROCESSING_TOKENIZER_QWEN = 2;
+}
+
 message ExtractionSpec {
   optional JsonObject json_schema = 1;
   optional JsonObject native_template = 2;
@@ -2002,10 +2039,19 @@ message ExtractionVlmModelSpec {
   optional bool accepts_text = 5;
   optional bool requires_output_schema = 6;
   optional string torch_dtype = 7;
-  optional string transformers_model_type = 8;
+  // Same closed enum as VlmModelLocal.transformers_model_type. Omitted keeps
+  // the Pydantic default (automodel-imagetexttotext).
+  optional TransformersModelType transformers_model_type = 8;
   optional int64 max_input_tokens = 9;
   optional JsonObject extra_processor_kwargs = 10;
   optional JsonObject extra_chat_template_kwargs = 11;
+  // Omitted keeps the Pydantic default ("nuextract").
+  optional ExtractionPreparation preparation = 12;
+  // Omitted keeps the Pydantic default ("processor").
+  optional ExtractionLocalPreprocessing local_preprocessing = 13;
+  // Empty keeps the Pydantic default device list. Proto3 repeated has no
+  // presence, so omitted and empty share that encoding.
+  repeated AcceleratorDevice supported_devices = 14;
 }
 
 message ExtractionVlmOptions {

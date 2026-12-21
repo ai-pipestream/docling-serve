@@ -26,6 +26,7 @@ from docling.datamodel.service.callbacks import (
     ModelUsageStep,
 )
 from docling.datamodel.service.responses import (
+    ExtractDocumentResponse,
     ExtractionDocumentResult,
     ExtractionTaskResult,
 )
@@ -468,6 +469,51 @@ def extraction_task_result_from_proto(
     )
 
 
+def extract_document_response_to_proto(
+    response: ExtractDocumentResponse,
+) -> pb.ExtractDocumentResponse:
+    return pb.ExtractDocumentResponse(
+        num_converted=response.num_converted,
+        num_succeeded=response.num_succeeded,
+        num_partially_succeeded=response.num_partially_succeeded,
+        num_failed=response.num_failed,
+        version=response.version,
+        documents=[extraction_document_to_proto(d) for d in response.documents],
+        processing_time=response.processing_time,
+    )
+
+
+def extract_document_response_from_proto(
+    message: pb.ExtractDocumentResponse,
+) -> ExtractDocumentResponse:
+    return ExtractDocumentResponse(
+        num_converted=message.num_converted,
+        num_succeeded=message.num_succeeded,
+        num_partially_succeeded=message.num_partially_succeeded,
+        num_failed=message.num_failed,
+        version=message.version,
+        documents=[extraction_document_from_proto(d) for d in message.documents],
+        processing_time=message.processing_time,
+    )
+
+
+def extract_document_response_from_task_result(task_result) -> ExtractDocumentResponse:
+    """Build the REST extract envelope from a finished DoclingTaskResult."""
+    result = task_result.result
+    if not isinstance(result, ExtractionTaskResult):
+        raise TypeError(
+            f"Extract task produced {type(result).__name__}; expected ExtractionTaskResult."
+        )
+    return ExtractDocumentResponse(
+        documents=result.documents,
+        processing_time=task_result.processing_time,
+        num_converted=task_result.num_converted,
+        num_succeeded=task_result.num_succeeded,
+        num_partially_succeeded=task_result.num_partially_succeeded,
+        num_failed=task_result.num_failed,
+    )
+
+
 # -------------------- extraction request (proto -> service model) --------------------
 
 _OUTPUT_MODE_FROM = {
@@ -494,6 +540,21 @@ _PROMPT_STYLE_FROM = {
     pb.EXTRACTION_PROMPT_STYLE_NUEXTRACT: "nuextract",
     pb.EXTRACTION_PROMPT_STYLE_GRANITE_VISION: "granite_vision",
 }
+_PROMPT_STYLE_TO = {v: k for k, v in _PROMPT_STYLE_FROM.items()}
+_PREPARATION_FROM = {
+    pb.EXTRACTION_PREPARATION_NUEXTRACT: "nuextract",
+    pb.EXTRACTION_PREPARATION_GENERIC_CHAT: "generic_chat",
+}
+_PREPARATION_TO = {v: k for k, v in _PREPARATION_FROM.items()}
+_LOCAL_PREPROCESSING_FROM = {
+    pb.EXTRACTION_LOCAL_PREPROCESSING_PROCESSOR: "processor",
+    pb.EXTRACTION_LOCAL_PREPROCESSING_TOKENIZER_QWEN: "tokenizer_qwen",
+}
+_LOCAL_PREPROCESSING_TO = {v: k for k, v in _LOCAL_PREPROCESSING_FROM.items()}
+_OUTPUT_MODE_TO = {v: k for k, v in _OUTPUT_MODE_FROM.items()}
+_CHANNEL_TO = {v: k for k, v in _CHANNEL_FROM.items()}
+_RAW_TEXT_TO = {v: k for k, v in _RAW_TEXT_FROM.items()}
+_EXTRACTION_PRESET_TO = {v: k for k, v in _EXTRACTION_PRESET_FROM.items()}
 
 
 def _required_enum(table: dict, value: int, field: str) -> str:
@@ -501,6 +562,48 @@ def _required_enum(table: dict, value: int, field: str) -> str:
         return table[value]
     except KeyError:
         raise ValueError(f"{field} is unspecified or unknown ({value})") from None
+
+
+def _accelerator_device_from_proto(tag: int, field: str):
+    from docling.datamodel.accelerator_options import AcceleratorDevice
+
+    try:
+        name = pb.AcceleratorDevice.Name(tag)
+    except ValueError:
+        raise ValueError(f"{field} is unspecified or unknown ({tag})") from None
+    member = name.removeprefix("ACCELERATOR_DEVICE_")
+    try:
+        return AcceleratorDevice[member]
+    except KeyError:
+        raise ValueError(f"{field} is unspecified or unknown ({tag})") from None
+
+
+def _accelerator_device_to_proto(device) -> int:
+    name = f"ACCELERATOR_DEVICE_{device.name}"
+    if name not in pb.AcceleratorDevice.keys():
+        raise ValueError(f"supported_devices value {device!r} has no proto enum")
+    return pb.AcceleratorDevice.Value(name)
+
+
+def _transformers_model_type_to_proto(value) -> int:
+    name = f"TRANSFORMERS_MODEL_TYPE_{value.name}"
+    if name not in pb.TransformersModelType.keys():
+        raise ValueError(f"transformers_model_type {value!r} has no proto enum")
+    return pb.TransformersModelType.Value(name)
+
+
+def _vlm_engine_type_to_proto(engine) -> int:
+    name = f"VLM_ENGINE_TYPE_{engine.name}"
+    if name not in pb.VlmEngineType.keys():
+        raise ValueError(f"engine_type {engine!r} has no proto enum")
+    return pb.VlmEngineType.Value(name)
+
+
+def _response_format_to_proto(value) -> int:
+    name = f"RESPONSE_FORMAT_{value.name}"
+    if name not in pb.ResponseFormat.keys():
+        raise ValueError(f"response_format {value!r} has no proto enum")
+    return pb.ResponseFormat.Value(name)
 
 
 def _enum_or_raw(table: dict, value: int, raw: str, field: str) -> str:
@@ -538,36 +641,14 @@ def extraction_spec_from_proto(message: pb.ExtractionSpec):
     return _ExtractionSpec(**data)
 
 
-def extraction_vlm_options_from_proto(message: pb.ExtractionVlmOptions):
-    from docling.datamodel.extraction_options import (
-        ExtractionVlmModelSpec,
-        ExtractionVlmOptions,
-    )
-
+def _extraction_model_spec_data_from_proto(spec: pb.ExtractionVlmModelSpec) -> dict:
     from docling_serve.grpc.mapping import (
-        AutoInlineVlmEngineOptions,
-        BaseVlmEngineOptions,
-        MlxVlmEngineOptions,
-        TransformersVlmEngineOptions,
-        VllmVlmEngineOptions,
-        VlmEngineType,
-        _map_vlm_engine_type,
-        _to_base_vlm_engine_options,
+        _map_transformers_model_type,
         _to_vlm_model_spec,
     )
 
     field = "extraction_custom_config"
-    if (
-        not message.HasField("engine_options")
-        or _map_vlm_engine_type(message.engine_options.engine_type) is None
-    ):
-        raise ValueError(f"{field}.engine_options.engine_type is required")
-    spec = message.model_spec
-    if (
-        not message.HasField("model_spec")
-        or not spec.base.name
-        or not spec.base.default_repo_id
-    ):
+    if not spec.base.name or not spec.base.default_repo_id:
         raise ValueError(f"{field}.model_spec.base requires name and default_repo_id")
     base = _to_vlm_model_spec(spec.base)
     spec_data: dict = {
@@ -587,14 +668,68 @@ def extraction_vlm_options_from_proto(message: pb.ExtractionVlmOptions):
         "accepts_text",
         "requires_output_schema",
         "torch_dtype",
-        "transformers_model_type",
         "max_input_tokens",
     ):
         if spec.HasField(name):
             spec_data[name] = getattr(spec, name)
+    if spec.HasField("transformers_model_type"):
+        mapped_type = _map_transformers_model_type(spec.transformers_model_type)
+        if mapped_type is None:
+            if spec.transformers_model_type != 0:
+                raise ValueError(
+                    f"{field}.model_spec.transformers_model_type is not a known type"
+                )
+        else:
+            spec_data["transformers_model_type"] = mapped_type
+    if spec.HasField("preparation"):
+        spec_data["preparation"] = _required_enum(
+            _PREPARATION_FROM,
+            spec.preparation,
+            f"{field}.model_spec.preparation",
+        )
+    if spec.HasField("local_preprocessing"):
+        spec_data["local_preprocessing"] = _required_enum(
+            _LOCAL_PREPROCESSING_FROM,
+            spec.local_preprocessing,
+            f"{field}.model_spec.local_preprocessing",
+        )
+    if spec.supported_devices:
+        spec_data["supported_devices"] = [
+            _accelerator_device_from_proto(tag, f"{field}.model_spec.supported_devices")
+            for tag in spec.supported_devices
+        ]
     for name in ("extra_processor_kwargs", "extra_chat_template_kwargs"):
         if spec.HasField(name):
             spec_data[name] = json_object_from_proto(getattr(spec, name))
+    return spec_data
+
+
+def extraction_vlm_options_from_proto(message: pb.ExtractionVlmOptions):
+    from docling.datamodel.extraction_options import (
+        ExtractionVlmModelSpec,
+        ExtractionVlmOptions,
+    )
+
+    from docling_serve.grpc.mapping import (
+        AutoInlineVlmEngineOptions,
+        BaseVlmEngineOptions,
+        MlxVlmEngineOptions,
+        TransformersVlmEngineOptions,
+        VllmVlmEngineOptions,
+        VlmEngineType,
+        _map_vlm_engine_type,
+        _to_base_vlm_engine_options,
+    )
+
+    field = "extraction_custom_config"
+    if (
+        not message.HasField("engine_options")
+        or _map_vlm_engine_type(message.engine_options.engine_type) is None
+    ):
+        raise ValueError(f"{field}.engine_options.engine_type is required")
+    if not message.HasField("model_spec"):
+        raise ValueError(f"{field}.model_spec.base requires name and default_repo_id")
+    spec_data = _extraction_model_spec_data_from_proto(message.model_spec)
     engine_options = _to_base_vlm_engine_options(message.engine_options)
     if type(engine_options) is BaseVlmEngineOptions:
         # ExtractionVlmOptions requires the concrete inline engine class
@@ -677,6 +812,197 @@ def extract_sources_request_from_proto(message: pb.ExtractDocumentRequest):
     return ExtractSourcesRequest(**data)
 
 
+def _vlm_model_spec_to_proto(spec) -> pb.VlmModelSpec:
+    from docling_serve.grpc.mapping import _dict_to_scalar_map
+
+    message = pb.VlmModelSpec(
+        name=spec.name,
+        default_repo_id=spec.default_repo_id,
+        prompt=spec.prompt,
+        response_format=_response_format_to_proto(spec.response_format),
+        trust_remote_code=spec.trust_remote_code,
+        temperature=spec.temperature,
+        max_new_tokens=spec.max_new_tokens,
+    )
+    if spec.revision:
+        message.revision = spec.revision
+    if spec.supported_engines:
+        message.supported_engines.extend(
+            _vlm_engine_type_to_proto(engine) for engine in spec.supported_engines
+        )
+    for engine, config in spec.engine_overrides.items():
+        entry = message.engine_overrides.add()
+        entry.engine_type = _vlm_engine_type_to_proto(engine)
+        if config.repo_id is not None:
+            entry.config.repo_id = config.repo_id
+        if config.revision is not None:
+            entry.config.revision = config.revision
+        if config.torch_dtype is not None:
+            entry.config.torch_dtype_raw = config.torch_dtype
+        if config.extra_config:
+            entry.config.extra_config.update(_dict_to_scalar_map(config.extra_config))
+        if config.min_engine_version is not None:
+            entry.config.min_engine_version = config.min_engine_version
+    for engine, config in spec.api_overrides.items():
+        entry = message.api_overrides.add()
+        entry.engine_type = _vlm_engine_type_to_proto(engine)
+        if config.params:
+            entry.config.params.update(_dict_to_scalar_map(config.params))
+        if config.timeout is not None:
+            entry.config.timeout = config.timeout
+        if config.concurrency is not None:
+            entry.config.concurrency = config.concurrency
+    if spec.stop_strings:
+        message.stop_strings.extend(spec.stop_strings)
+    if spec.extra_generation_config:
+        message.extra_generation_config.update(
+            _dict_to_scalar_map(spec.extra_generation_config)
+        )
+    return message
+
+
+def extraction_vlm_model_spec_to_proto(spec) -> pb.ExtractionVlmModelSpec:
+    message = pb.ExtractionVlmModelSpec(
+        base=_vlm_model_spec_to_proto(spec),
+        accepts_image=spec.accepts_image,
+        accepts_text=spec.accepts_text,
+        requires_output_schema=spec.requires_output_schema,
+        transformers_model_type=_transformers_model_type_to_proto(
+            spec.transformers_model_type
+        ),
+        preparation=_PREPARATION_TO[spec.preparation],
+        local_preprocessing=_LOCAL_PREPROCESSING_TO[spec.local_preprocessing],
+        supported_devices=[
+            _accelerator_device_to_proto(device) for device in spec.supported_devices
+        ],
+    )
+    style = spec.prompt_style.value
+    tag = _PROMPT_STYLE_TO.get(style)
+    if tag is None:
+        message.prompt_style_raw = style
+    else:
+        message.prompt_style = tag
+    if spec.torch_dtype is not None:
+        message.torch_dtype = spec.torch_dtype
+    if spec.max_input_tokens is not None:
+        message.max_input_tokens = spec.max_input_tokens
+    if spec.extra_processor_kwargs:
+        message.extra_processor_kwargs.CopyFrom(
+            json_object_to_proto(spec.extra_processor_kwargs)
+        )
+    if spec.extra_chat_template_kwargs:
+        message.extra_chat_template_kwargs.CopyFrom(
+            json_object_to_proto(spec.extra_chat_template_kwargs)
+        )
+    return message
+
+
+def extraction_vlm_model_spec_from_proto(message: pb.ExtractionVlmModelSpec):
+    wrapped = pb.ExtractionVlmOptions(
+        engine_options=pb.BaseVlmEngineOptions(
+            engine_type=pb.VLM_ENGINE_TYPE_TRANSFORMERS
+        ),
+        model_spec=message,
+    )
+    return extraction_vlm_options_from_proto(wrapped).model_spec
+
+
+def _engine_options_to_proto(engine_options) -> pb.BaseVlmEngineOptions:
+    message = pb.BaseVlmEngineOptions(
+        engine_type=_vlm_engine_type_to_proto(engine_options.engine_type)
+    )
+    trust = getattr(engine_options, "trust_remote_code", None)
+    if trust is not None and "trust_remote_code" in engine_options.model_fields_set:
+        message.trust_remote_code = trust
+    return message
+
+
+def extraction_vlm_options_to_proto(options) -> pb.ExtractionVlmOptions:
+    message = pb.ExtractionVlmOptions(
+        engine_options=_engine_options_to_proto(options.engine_options),
+        model_spec=extraction_vlm_model_spec_to_proto(options.model_spec),
+        output_mode=_OUTPUT_MODE_TO[options.output_mode],
+        scale=options.scale,
+    )
+    if options.max_size is not None:
+        message.max_size = options.max_size
+    return message
+
+
+def extract_options_to_proto(options) -> pb.ExtractDocumentsOptions:
+    from docling.datamodel.service.options import ExtractDocumentsOptions
+
+    message = pb.ExtractDocumentsOptions(
+        extraction_output_mode=_OUTPUT_MODE_TO[options.extraction_output_mode],
+        extraction_raw_text=_RAW_TEXT_TO[options.extraction_raw_text],
+    )
+    if options.extraction_preset is not None:
+        tag = _EXTRACTION_PRESET_TO.get(options.extraction_preset)
+        if tag is None:
+            message.extraction_preset_raw = options.extraction_preset
+        else:
+            message.extraction_preset = tag
+    custom = options.extraction_custom_config
+    if custom is not None:
+        if isinstance(custom, dict):
+            from docling.datamodel.extraction_options import ExtractionVlmOptions
+
+            custom = ExtractionVlmOptions.model_validate(custom)
+        message.extraction_custom_config.CopyFrom(
+            extraction_vlm_options_to_proto(custom)
+        )
+    if options.extraction_input_channels is not None:
+        message.extraction_input_channels = _CHANNEL_TO[
+            options.extraction_input_channels.value
+        ]
+    default_page_range = ExtractDocumentsOptions.model_fields["page_range"].default
+    if options.page_range != default_page_range:
+        message.page_range.start = options.page_range[0]
+        message.page_range.end = options.page_range[1]
+    return message
+
+
+def _source_to_proto(source) -> pb.Source:
+    kind = source.kind
+    if kind == "file":
+        return pb.Source(
+            file=pb.FileSource(
+                base64_string=source.base64_string, filename=source.filename
+            )
+        )
+    if kind == "http":
+        return pb.Source(
+            http=pb.HttpSource(url=str(source.url), headers=dict(source.headers))
+        )
+    raise ValueError(f"extract request source kind {kind!r} is not mapped to proto")
+
+
+def _target_to_proto(target) -> pb.Target:
+    kind = target.kind
+    if kind == "inbody":
+        return pb.Target(inbody=pb.InBodyTarget())
+    raise ValueError(f"extract request target kind {kind!r} is not mapped to proto")
+
+
+def extract_sources_request_to_proto(request) -> pb.ExtractDocumentRequest:
+    message = pb.ExtractDocumentRequest(
+        extraction_spec=extraction_spec_to_proto(request.extraction_spec),
+        sources=[_source_to_proto(source) for source in request.sources],
+        options=extract_options_to_proto(request.options),
+        callbacks=[
+            pb.CallbackSpec(
+                url=str(callback.url),
+                headers=dict(callback.headers),
+                ca_cert=callback.ca_cert,
+            )
+            for callback in request.callbacks
+        ],
+    )
+    if request.target is not None:
+        message.target.CopyFrom(_target_to_proto(request.target))
+    return message
+
+
 def set_extract_result(message, task_result) -> None:
     """Fill GetExtractResultResponse.result from a finished extract task."""
     from docling.datamodel.service.responses import (
@@ -693,7 +1019,11 @@ def set_extract_result(message, task_result) -> None:
 
     result = task_result.result
     if isinstance(result, _ExtractionTaskResult):
-        message.response.CopyFrom(extraction_task_result_to_proto(result))
+        message.response.CopyFrom(
+            extract_document_response_to_proto(
+                extract_document_response_from_task_result(task_result)
+            )
+        )
     elif isinstance(result, RemoteTargetResult):
         message.remote_target.CopyFrom(remote_target_result_to_proto(task_result))
     elif isinstance(result, PresignedArtifactResult):
