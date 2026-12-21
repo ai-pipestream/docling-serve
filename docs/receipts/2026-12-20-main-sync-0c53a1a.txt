@@ -1,0 +1,34 @@
+docling-serve fork sync receipt, 2026-12-20 (ET)
+Upstream: docling-project/docling-serve main 0c53a1ab393384cf8911b1b1cbe92bff5b0e4a81 (#838: feat: report the extraction input policy in /v1/capabilities)
+Fork main before: eb35a02ca294b420ce0a75f5ab6f92f06f4d226a
+Branch: sync/upstream-2026-12-20
+  c9fc45d merge upstream/main (0c53a1a, #838), 0 conflicts.
+  pins: docling-slim 2.159.1, docling-ibm-models 4.0.6,
+        docling-core 6d0b2db3a50becb608f58282473570b83d10add8 (2.110.0),
+        docling-jobkit ab265956f126a65f12354e3b2e8d26feb356dc28 (ai-pipestream/docling-jobkit#3).
+  typed parity (#838): ExtractionInputCapabilities (1..7, repeated InputFormat formats)
+        and ExtractionCapabilities (1..4 matching StageCapabilities plus input = 5) on
+        CapabilitiesResponse.extraction = 10; _INPUT_FORMAT_VALUE_TO_PROTO (all 38
+        InputFormat members), _extraction_capabilities_to_proto, and schema_validator
+        coercion/pair entries; updated tests/test_grpc_capabilities.py and
+        tests/test_grpc_v143_parity.py plus tests/goldens/docling_parity/VERSIONS.txt.
+
+Host: krick, CPU only, HF_TOKEN unset, uv sync --frozen --group cpu --no-group pypi
+--extra rapidocr --extra easyocr --extra tesserocr, live server 127.0.0.1:5001,
+redis:7-alpine on 127.0.0.1:6379 (TEST_REDIS_URL), tesseract with 161 langs.
+
+Commands:
+  uv run --no-sync python scripts/gen_grpc.py
+  buf format --diff --exit-code proto
+  uv run --no-sync ruff check docling_serve/grpc/mapping.py docling_serve/grpc/schema_validator.py tests/test_grpc_capabilities.py tests/test_grpc_v143_parity.py
+  env -u HF_TOKEN CUDA_VISIBLE_DEVICES="" HIP_VISIBLE_DEVICES="" \
+    DOCLING_INFERENCE_COMPILE_TORCH_MODELS=0 \
+    TEST_REDIS_URL="redis://127.0.0.1:6379/0" \
+    uv run --no-sync pytest --maxfail=0 -q -rA tests
+
+Results:
+  pytest: 1044 passed, 1 skipped, 0 failed, EXIT=0 (644.27s)
+  Remaining skip: tests/test_grpc_serve.py:387 "API key not configured" (covered separately
+    by test_api_key_validation, which passed).
+  ruff check on touched files: All checks passed.
+  buf format --diff --exit-code proto: exit 0.

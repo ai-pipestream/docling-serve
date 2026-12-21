@@ -110,7 +110,7 @@ from docling_jobkit.datamodel.result import DoclingTaskResult
 from docling_jobkit.datamodel.task import Task
 from docling_jobkit.datamodel.task_meta import TaskProcessingMeta, TaskStatus, TaskType
 
-from docling_serve.capabilities import CapabilitiesResponse
+from docling_serve.capabilities import CapabilitiesResponse, ExtractionCapabilities
 from docling_serve.datamodel.convert import ConvertDocumentsRequestOptions
 from docling_serve.settings import docling_serve_settings
 
@@ -2573,6 +2573,47 @@ _PRESET_SOURCE_TO_PROTO: dict[str, int] = {
     "custom": docling_serve_types_pb2.PresetSource.PRESET_SOURCE_CUSTOM,
 }
 
+_INPUT_FORMAT_VALUE_TO_PROTO: dict[str, int] = {
+    InputFormat.DOCX.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_DOCX,
+    InputFormat.DOC.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_DOC,
+    InputFormat.RTF.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_RTF,
+    InputFormat.PPTX.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_PPTX,
+    InputFormat.PPT.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_PPT,
+    InputFormat.HTML.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_HTML,
+    InputFormat.MHTML.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_MHTML,
+    InputFormat.IMAGE.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_IMAGE,
+    InputFormat.PDF.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_PDF,
+    InputFormat.ASCIIDOC.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_ASCIIDOC,
+    InputFormat.MD.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_MD,
+    InputFormat.CSV.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_CSV,
+    InputFormat.XLSX.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_XLSX,
+    InputFormat.XLS.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_XLS,
+    InputFormat.ODT.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_ODT,
+    InputFormat.ODS.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_ODS,
+    InputFormat.ODP.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_ODP,
+    InputFormat.XML_USPTO.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_XML_USPTO,
+    InputFormat.XML_JATS.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_XML_JATS,
+    InputFormat.XML_XBRL.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_XML_XBRL,
+    InputFormat.XML_DOCLANG.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_XML_DOCLANG,
+    InputFormat.DCLX.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_DCLX,
+    InputFormat.METS_GBS.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_METS_GBS,
+    InputFormat.MEDIAWIKI.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_MEDIAWIKI,
+    InputFormat.JSON_DOCLING.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_JSON_DOCLING,
+    InputFormat.AUDIO.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_AUDIO,
+    InputFormat.VIDEO.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_VIDEO,
+    InputFormat.VTT.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_VTT,
+    InputFormat.LATEX.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_LATEX,
+    InputFormat.EMAIL.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_EMAIL,
+    InputFormat.EPUB.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_EPUB,
+    InputFormat.BOXNOTE.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_BOXNOTE,
+    InputFormat.IWORK_PAGES.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_IWORK_PAGES,
+    InputFormat.IWORK_KEYNOTE.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_IWORK_KEYNOTE,
+    InputFormat.IWORK_NUMBERS.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_IWORK_NUMBERS,
+    InputFormat.EBCDIC.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_EBCDIC,
+    InputFormat.AFP.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_AFP,
+    InputFormat.CALENDAR.value: docling_serve_types_pb2.InputFormat.INPUT_FORMAT_CALENDAR,
+}
+
 _OUTPUT_FORMAT_VALUE_TO_PROTO: dict[str, int] = {
     OutputFormat.DOCTAGS.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_DOCTAGS,
     OutputFormat.HTML.value: docling_serve_types_pb2.OutputFormat.OUTPUT_FORMAT_HTML,
@@ -2636,6 +2677,34 @@ def _stage_capabilities_to_proto(stage) -> docling_serve_types_pb2.StageCapabili
     return pb_stage
 
 
+def _extraction_capabilities_to_proto(
+    ext: ExtractionCapabilities,
+) -> docling_serve_types_pb2.ExtractionCapabilities:
+    stage = _stage_capabilities_to_proto(ext)
+    pb_ext = docling_serve_types_pb2.ExtractionCapabilities(
+        option=stage.option,
+        default=stage.default,
+        presets=list(stage.presets),
+        input=docling_serve_types_pb2.ExtractionInputCapabilities(
+            allow_native_template=ext.input.allow_native_template,
+            allow_instructions=ext.input.allow_instructions,
+            max_instructions_length=ext.input.max_instructions_length,
+            max_schema_size=ext.input.max_schema_size,
+            max_schema_keys=ext.input.max_schema_keys,
+            max_schema_depth=ext.input.max_schema_depth,
+            formats=[
+                _lookup_enum(
+                    _INPUT_FORMAT_VALUE_TO_PROTO, fmt, "extraction input format"
+                )
+                for fmt in ext.input.formats
+            ],
+        ),
+    )
+    if stage.HasField("custom_config_option"):
+        pb_ext.custom_config_option = stage.custom_config_option
+    return pb_ext
+
+
 def capabilities_to_proto(
     caps: CapabilitiesResponse,
 ) -> docling_serve_types_pb2.CapabilitiesResponse:
@@ -2692,7 +2761,7 @@ def capabilities_to_proto(
         features=features,
     )
     if caps.extraction is not None:
-        pb_caps.extraction.CopyFrom(_stage_capabilities_to_proto(caps.extraction))
+        pb_caps.extraction.CopyFrom(_extraction_capabilities_to_proto(caps.extraction))
     return pb_caps
 
 

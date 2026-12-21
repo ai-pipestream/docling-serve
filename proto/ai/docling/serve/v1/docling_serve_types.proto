@@ -1760,6 +1760,28 @@ message StageCapabilities {
   repeated PresetInfo presets = 4;
 }
 
+// Operator limits on the extraction spec, checked before a task is queued.
+message ExtractionInputCapabilities {
+  bool allow_native_template = 1;
+  bool allow_instructions = 2;
+  int64 max_instructions_length = 3;
+  int64 max_schema_size = 4;
+  int64 max_schema_keys = 5;
+  int64 max_schema_depth = 6;
+  repeated InputFormat formats = 7;
+}
+
+// Extraction presets and input policy advertised when extraction is enabled.
+// Tags 1 through 4 match StageCapabilities for wire compatibility on
+// CapabilitiesResponse.extraction.
+message ExtractionCapabilities {
+  string option = 1;
+  optional string custom_config_option = 2;
+  string default = 3;
+  repeated PresetInfo presets = 4;
+  ExtractionInputCapabilities input = 5;
+}
+
 // Allowed and default delivery targets.
 message TargetCapabilities {
   repeated string allowed = 1;
@@ -1808,8 +1830,8 @@ message CapabilitiesResponse {
   PipelineCapabilities pipelines = 7;
   LimitsCapabilities limits = 8;
   FeatureCapabilities features = 9;
-  // Extraction presets; set only when the deployment runs extraction.
-  optional StageCapabilities extraction = 10;
+  // Extraction presets and input policy; set only when the deployment runs extraction.
+  optional ExtractionCapabilities extraction = 10;
 }
 
 // ============================================================================
@@ -1920,7 +1942,6 @@ message ExtractionDocumentResult {
 message ExtractionTaskResult {
   repeated ExtractionDocumentResult documents = 1;
 }
-
 
 // ---------------------------------------------------------------------------
 // Extraction request (serve v1.43 POST /v1/extract/source/async). Mirrors

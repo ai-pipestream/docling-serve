@@ -193,6 +193,18 @@ ALLOWED_COERCIONS: dict[str, tuple[str, str]] = {
     ),
     "PipelineCapabilities.default": ("string", "enum:ProcessingPipeline"),
     "CapabilitiesResponse.pipelines.default": ("string", "enum:ProcessingPipeline"),
+    "ExtractionInputCapabilities.formats": (
+        "list<string>",
+        "list<enum:InputFormat>",
+    ),
+    "ExtractionCapabilities.input.formats": (
+        "list<string>",
+        "list<enum:InputFormat>",
+    ),
+    "CapabilitiesResponse.extraction.input.formats": (
+        "list<string>",
+        "list<enum:InputFormat>",
+    ),
 }
 
 # Pydantic models whose proto counterpart carries a different message name.
@@ -1544,6 +1556,8 @@ def validate_serve_types_schema() -> None:
 
     from docling_serve.capabilities import (
         CapabilitiesResponse,
+        ExtractionCapabilities,
+        ExtractionInputCapabilities,
         FeatureCapabilities,
         LimitsCapabilities,
         PipelineCapabilities,
@@ -1614,6 +1628,8 @@ def validate_serve_types_schema() -> None:
         # Capabilities response
         (PresetInfo, "PresetInfo"),
         (StageCapabilities, "StageCapabilities"),
+        (ExtractionInputCapabilities, "ExtractionInputCapabilities"),
+        (ExtractionCapabilities, "ExtractionCapabilities"),
         (TargetCapabilities, "TargetCapabilities"),
         (PipelineCapabilities, "PipelineCapabilities"),
         (LimitsCapabilities, "LimitsCapabilities"),

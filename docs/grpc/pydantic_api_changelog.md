@@ -339,3 +339,10 @@ upstream so the VLM extras resolve.
 | `docling-jobkit` fork pin `fbc11f5483531071f4277d3a0fba4e2a39c0c57a` (`52157b8`) | pin | jobkit | Synced to upstream `#295` (HTTP private-address guard) and `#301` (`AGENTS.md`). No wire change. |
 | `refactor(policy): drive stage checks and /capabilities from one table` (`#811`) | refactor | serve REST+gRPC | `build_capabilities(settings, policy, versions=None)` dropped `manager=`; updated `DoclingServeGrpcService.__init__` / `GetCapabilities`, `tests/test_grpc_capabilities.py`, and `tests/test_grpc_parity_2026_11_30.py` (`DoclingServeSettings(allow_custom_vlm_config=True)` instead of removed `ServicePolicy.custom_vlm_enabled`). |
 | Stage custom-config pre-enqueue rejection (`#800`) and OCR preset allowlist (`#794`) | policy fix | serve REST+gRPC | Enforced automatically via `docling_serve.policy.validate_convert_options` in `docling_serve.grpc.policy_enforcement`; added gRPC unit coverage in `tests/test_grpc_service_fake.py` and updated `tests/test_grpc_parity_2026_11_30.py` OCR tests for default `allow_custom_ocr_config=False`. |
+
+## 2026-12-20: serve upstream main (`0c53a1a`), slim 2.159.1, jobkit fork `ab265956`, core pin `6d0b2db`
+
+| Change | Kind | Layer | Proto accommodation |
+| --- | --- | --- | --- |
+| `CapabilitiesResponse.extraction` changed from `StageCapabilities` to `ExtractionCapabilities` with `ExtractionInputCapabilities` (`#838`) | additive response | serve REST+gRPC | Added `ExtractionInputCapabilities` (1-7, `formats` typed as `repeated InputFormat`) and `ExtractionCapabilities` (1-4 matching `StageCapabilities` for wire compatibility plus `ExtractionInputCapabilities input = 5`); updated `CapabilitiesResponse.extraction = 10` and `capabilities_to_proto`. |
+| `docling-slim 2.159.1` and `docling-jobkit` fork pin `ab265956` (`c7320de`, `#319`) | dep bump / pin | engine / jobkit | No new serve request or response fields from `docling-slim 2.159.1` (`#4088` TableFormer grid alignment only) or `docling-jobkit #319`. |

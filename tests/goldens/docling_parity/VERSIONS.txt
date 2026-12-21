@@ -1,4 +1,4 @@
-docling=2.159.0
+docling=2.159.1
 docling-core=2.110.0
 docling-serve=1.43.0
-docling-slim=2.159.0
+docling-slim=2.159.1
