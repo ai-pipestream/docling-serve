@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 import grpc
 import pytest
 
-from docling.datamodel.base_models import OutputFormat
+from docling.datamodel.base_models import InputFormat, OutputFormat
 from docling.datamodel.pipeline_options import ProcessingPipeline
 from docling_core.types.doc import ImageRefMode
 
@@ -19,6 +19,7 @@ from docling_serve.capabilities import (
     StageCapabilities,
     TargetCapabilities,
 )
+from docling_serve.grpc import mapping
 from docling_serve.grpc.gen.ai.docling.serve.v1 import (
     docling_serve_pb2,
     docling_serve_pb2_grpc,
@@ -27,7 +28,7 @@ from docling_serve.grpc.gen.ai.docling.serve.v1 import (
 from docling_serve.grpc.mapping import capabilities_to_proto
 from docling_serve.grpc.server import DoclingServeGrpcService, PublicErrorInterceptor
 from docling_serve.policy import build_service_policy
-from docling_serve.settings import DoclingServeSettings
+from docling_serve.settings import AsyncEngine, DoclingServeSettings
 from tests.test_grpc_service_fake import FakeOrchestrator
 
 pb = docling_serve_types_pb2
@@ -81,9 +82,24 @@ def test_capabilities_proto_field_numbers_and_presence():
         "features",
         "extraction",
     ]
-    # serve v1.43 extraction stage capability, optional (absent when disabled).
+    # serve v1.43 extraction capability, optional (absent when disabled).
     assert number(pb.CapabilitiesResponse, "extraction") == 10
     assert pb.CapabilitiesResponse.DESCRIPTOR.fields_by_name["extraction"].has_presence
+    assert number(pb.ExtractionCapabilities, "option") == 1
+    assert number(pb.ExtractionCapabilities, "custom_config_option") == 2
+    assert pb.ExtractionCapabilities.DESCRIPTOR.fields_by_name[
+        "custom_config_option"
+    ].has_presence
+    assert number(pb.ExtractionCapabilities, "default") == 3
+    assert number(pb.ExtractionCapabilities, "presets") == 4
+    assert number(pb.ExtractionCapabilities, "input") == 5
+    assert number(pb.ExtractionInputCapabilities, "allow_native_template") == 1
+    assert number(pb.ExtractionInputCapabilities, "allow_instructions") == 2
+    assert number(pb.ExtractionInputCapabilities, "max_instructions_length") == 3
+    assert number(pb.ExtractionInputCapabilities, "max_schema_size") == 4
+    assert number(pb.ExtractionInputCapabilities, "max_schema_keys") == 5
+    assert number(pb.ExtractionInputCapabilities, "max_schema_depth") == 6
+    assert number(pb.ExtractionInputCapabilities, "formats") == 7
     assert number(pb.LimitsCapabilities, "max_document_timeout") == 1
     assert number(pb.LimitsCapabilities, "max_images_scale") == 2
     assert number(pb.LimitsCapabilities, "max_sources_per_request") == 3
@@ -284,3 +300,41 @@ def test_capabilities_to_proto_preserves_optional_and_enum_round_trip():
     assert proto.limits.HasField("max_file_size")
     assert proto.limits.max_file_size == 1024
     assert proto.features.websocket is False
+
+
+def test_input_format_capabilities_map_covers_all_pydantic_values():
+    for fmt in InputFormat:
+        assert fmt.value in mapping._INPUT_FORMAT_VALUE_TO_PROTO
+        assert mapping._INPUT_FORMAT_VALUE_TO_PROTO[fmt.value] != 0
+
+
+@pytest.mark.asyncio
+async def test_get_capabilities_ray_engine_reports_typed_extraction_input_policy():
+    settings = DoclingServeSettings(
+        eng_kind=AsyncEngine.RAY,
+        eng_ray_redis_url="redis://127.0.0.1:6379/0",
+        eng_ray_address="local",
+        allow_extraction_native_template=True,
+        allow_extraction_instructions=False,
+        max_extraction_instructions_length=123,
+        max_extraction_schema_size=4096,
+        max_extraction_schema_keys=40,
+        max_extraction_schema_depth=5,
+        allowed_extraction_formats=[InputFormat.PDF, InputFormat.IMAGE],
+    )
+    async with _capabilities_server(settings) as stub:
+        caps = _wire(
+            await stub.GetCapabilities(docling_serve_pb2.GetCapabilitiesRequest())
+        ).capabilities
+    assert caps.HasField("extraction")
+    assert caps.extraction.option == "extraction_preset"
+    assert caps.extraction.input.allow_native_template is True
+    assert caps.extraction.input.allow_instructions is False
+    assert caps.extraction.input.max_instructions_length == 123
+    assert caps.extraction.input.max_schema_size == 4096
+    assert caps.extraction.input.max_schema_keys == 40
+    assert caps.extraction.input.max_schema_depth == 5
+    assert list(caps.extraction.input.formats) == [
+        pb.INPUT_FORMAT_PDF,
+        pb.INPUT_FORMAT_IMAGE,
+    ]

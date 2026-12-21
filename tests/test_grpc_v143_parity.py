@@ -233,11 +233,12 @@ def test_every_vlm_stop_reason_has_an_enum_member():
 def test_capabilities_extraction_is_present_only_when_set():
     from docling_serve.capabilities import (
         CapabilitiesResponse,
+        ExtractionCapabilities,
+        ExtractionInputCapabilities,
         FeatureCapabilities,
         LimitsCapabilities,
         PipelineCapabilities,
         PresetInfo,
-        StageCapabilities,
         TargetCapabilities,
     )
 
@@ -265,13 +266,22 @@ def test_capabilities_extraction_is_present_only_when_set():
         )
 
     assert not _wire(mapping.capabilities_to_proto(caps(None))).HasField("extraction")
-    stage = StageCapabilities(
+    stage = ExtractionCapabilities(
         option="extraction_preset",
         custom_config_option="extraction_custom_config",
         default="default",
         presets=[
             PresetInfo(id="nuextract_2b", name="NuExtract 2B", source="docling"),
         ],
+        input=ExtractionInputCapabilities(
+            allow_native_template=True,
+            allow_instructions=False,
+            max_instructions_length=123,
+            max_schema_size=4096,
+            max_schema_keys=40,
+            max_schema_depth=5,
+            formats=["pdf", "image"],
+        ),
     )
     proto = _wire(mapping.capabilities_to_proto(caps(stage)))
     assert proto.extraction.option == "extraction_preset"
@@ -279,6 +289,16 @@ def test_capabilities_extraction_is_present_only_when_set():
     assert proto.extraction.default == "default"
     assert [p.id for p in proto.extraction.presets] == ["nuextract_2b"]
     assert proto.extraction.presets[0].source == pb.PRESET_SOURCE_DOCLING
+    assert proto.extraction.input.allow_native_template is True
+    assert proto.extraction.input.allow_instructions is False
+    assert proto.extraction.input.max_instructions_length == 123
+    assert proto.extraction.input.max_schema_size == 4096
+    assert proto.extraction.input.max_schema_keys == 40
+    assert proto.extraction.input.max_schema_depth == 5
+    assert list(proto.extraction.input.formats) == [
+        pb.INPUT_FORMAT_PDF,
+        pb.INPUT_FORMAT_IMAGE,
+    ]
 
 
 # -------------------- serve #831 on the gRPC convert/chunk path --------------------
