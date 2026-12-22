@@ -2032,6 +2032,9 @@ message ExtractionSpec {
 
 // ExtractionVlmModelSpec extends VlmModelSpec.
 message ExtractionVlmModelSpec {
+  // Tag 8 carried transformers_model_type as a free string.
+  reserved 8;
+
   VlmModelSpec base = 1;
   optional ExtractionPromptStyle prompt_style = 2;
   optional string prompt_style_raw = 3;
@@ -2041,7 +2044,7 @@ message ExtractionVlmModelSpec {
   optional string torch_dtype = 7;
   // Same closed enum as VlmModelLocal.transformers_model_type. Omitted keeps
   // the Pydantic default (automodel-imagetexttotext).
-  optional TransformersModelType transformers_model_type = 8;
+  optional TransformersModelType transformers_model_type = 15;
   optional int64 max_input_tokens = 9;
   optional JsonObject extra_processor_kwargs = 10;
   optional JsonObject extra_chat_template_kwargs = 11;

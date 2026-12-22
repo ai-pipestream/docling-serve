@@ -30,6 +30,7 @@ from docling.datamodel.service.responses import (
     ExtractionDocumentResult,
     ExtractionTaskResult,
 )
+from docling.models.inference_engines.vlm.base import VlmEngineType
 
 from docling_serve.grpc.gen.ai.docling.serve.v1 import docling_serve_types_pb2 as pb
 
@@ -812,9 +813,25 @@ def extract_sources_request_from_proto(message: pb.ExtractDocumentRequest):
     return ExtractSourcesRequest(**data)
 
 
-def _vlm_model_spec_to_proto(spec) -> pb.VlmModelSpec:
-    from docling_serve.grpc.mapping import _dict_to_scalar_map
+def _fill_scalar_map(target, values: dict, field: str) -> None:
+    """Copy an option dict into a map<string, ScalarValue>, keys unchanged.
 
+    Raises on a value ScalarValue cannot hold (list, dict, integer outside
+    64 bits): flattening it would send the model options it does not know.
+    """
+    from docling_serve.grpc.mapping import _python_to_scalar_value
+
+    for key, value in values.items():
+        # A ScalarValue without a kind reads back as None.
+        scalar = pb.ScalarValue() if value is None else _python_to_scalar_value(value)
+        if scalar is None:
+            raise ValueError(
+                f"{field}[{key!r}] ({type(value).__name__}) has no ScalarValue form"
+            )
+        target[key].CopyFrom(scalar)
+
+
+def _vlm_model_spec_to_proto(spec) -> pb.VlmModelSpec:
     message = pb.VlmModelSpec(
         name=spec.name,
         default_repo_id=spec.default_repo_id,
@@ -840,14 +857,22 @@ def _vlm_model_spec_to_proto(spec) -> pb.VlmModelSpec:
         if config.torch_dtype is not None:
             entry.config.torch_dtype_raw = config.torch_dtype
         if config.extra_config:
-            entry.config.extra_config.update(_dict_to_scalar_map(config.extra_config))
+            _fill_scalar_map(
+                entry.config.extra_config,
+                config.extra_config,
+                f"engine_overrides[{engine.value}].extra_config",
+            )
         if config.min_engine_version is not None:
             entry.config.min_engine_version = config.min_engine_version
     for engine, config in spec.api_overrides.items():
         entry = message.api_overrides.add()
         entry.engine_type = _vlm_engine_type_to_proto(engine)
         if config.params:
-            entry.config.params.update(_dict_to_scalar_map(config.params))
+            _fill_scalar_map(
+                entry.config.params,
+                config.params,
+                f"api_overrides[{engine.value}].params",
+            )
         if config.timeout is not None:
             entry.config.timeout = config.timeout
         if config.concurrency is not None:
@@ -855,8 +880,10 @@ def _vlm_model_spec_to_proto(spec) -> pb.VlmModelSpec:
     if spec.stop_strings:
         message.stop_strings.extend(spec.stop_strings)
     if spec.extra_generation_config:
-        message.extra_generation_config.update(
-            _dict_to_scalar_map(spec.extra_generation_config)
+        _fill_scalar_map(
+            message.extra_generation_config,
+            spec.extra_generation_config,
+            "extra_generation_config",
         )
     return message
 
@@ -908,6 +935,27 @@ def extraction_vlm_model_spec_from_proto(message: pb.ExtractionVlmModelSpec):
 
 
 def _engine_options_to_proto(engine_options) -> pb.BaseVlmEngineOptions:
+    """Encode engine_type and trust_remote_code, all the proto carries.
+
+    Raises when another option differs from the default the receiver would
+    apply. Messages name fields only: API headers can hold credentials.
+    """
+    engine_type = engine_options.engine_type
+    if VlmEngineType.is_api_variant(engine_type):
+        raise ValueError(
+            f"engine_options for the {engine_type.value} engine are not mapped to proto"
+        )
+    defaults = type(engine_options)(engine_type=engine_type)
+    unmapped = [
+        name
+        for name in type(engine_options).model_fields
+        if name not in ("engine_type", "trust_remote_code")
+        and getattr(engine_options, name) != getattr(defaults, name)
+    ]
+    if unmapped:
+        raise ValueError(
+            f"engine_options fields {', '.join(unmapped)} are not mapped to proto"
+        )
     message = pb.BaseVlmEngineOptions(
         engine_type=_vlm_engine_type_to_proto(engine_options.engine_type)
     )
