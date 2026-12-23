@@ -332,7 +332,9 @@ def test_shipped_extraction_spec_round_trips(preset: str):
 def test_lift_spec_list_values_are_rejected_not_flattened():
     # ScalarValue has no list arm, so eos_token_id=[...] and stop=[...] have no
     # wire form. Flattening would send the model an "eos_token_id.0" option.
-    with pytest.raises(ValueError, match=r"api_overrides\[api\]\.params\['stop'\]"):
+    with pytest.raises(
+        ValueError, match=r"api_overrides\[api\]\.params: option \d+ \(list\)"
+    ):
         em.extraction_vlm_model_spec_to_proto(LIFT_SPEC)
     scalar_only = LIFT_SPEC.model_copy(
         update={"api_overrides": {}, "extra_generation_config": {"eos_token_id": 1}}
@@ -362,8 +364,28 @@ def test_scalar_maps_round_trip():
     ],
 )
 def test_scalar_maps_reject_values_without_a_wire_form(overrides, value):
-    with pytest.raises(ValueError, match=r"'k'.*has no ScalarValue form"):
+    with pytest.raises(ValueError, match=r"option 1 .*has no ScalarValue form"):
         em.extraction_vlm_model_spec_to_proto(_base_spec(**overrides(value)))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"extra_generation_config": {"SECRET_NAME_999": [1]}},
+        {
+            "engine_overrides": {
+                "transformers": {"extra_config": {"SECRET_NAME_999": [1]}}
+            }
+        },
+        {"api_overrides": {"api": {"params": {"SECRET_NAME_999": [1]}}}},
+    ],
+)
+def test_scalar_map_errors_do_not_name_the_option(overrides):
+    # A free-form option map can hold a credential on either side of the colon.
+    with pytest.raises(ValueError) as caught:
+        em.extraction_vlm_model_spec_to_proto(_base_spec(**overrides))
+    assert "SECRET_NAME_999" not in f"{caught.value!s} {caught.value!r}"
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
 
 
 def test_engine_options_the_proto_carries_round_trip():
