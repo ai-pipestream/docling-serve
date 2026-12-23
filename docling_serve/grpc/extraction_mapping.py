@@ -823,7 +823,10 @@ def extract_sources_request_from_proto(message: pb.ExtractDocumentRequest):
 
 
 class _UnmappedConfigError(ValueError):
-    """A custom config value has no wire form. The text never holds the value."""
+    """A custom config value has no wire form.
+
+    The text holds neither the value nor the name of a free-form option.
+    """
 
 
 def _hide_input_values(encode):
@@ -864,12 +867,13 @@ def _fill_scalar_map(target, values: dict, field: str) -> None:
     """
     from docling_serve.grpc.mapping import _python_to_scalar_value
 
-    for key, value in values.items():
+    for position, (key, value) in enumerate(values.items(), start=1):
         # A ScalarValue without a kind reads back as None.
         scalar = pb.ScalarValue() if value is None else _python_to_scalar_value(value)
         if scalar is None:
             raise _UnmappedConfigError(
-                f"{field}[{key!r}] ({type(value).__name__}) has no ScalarValue form"
+                f"{field}: option {position} ({type(value).__name__}) "
+                "has no ScalarValue form"
             )
         target[key].CopyFrom(scalar)
 
