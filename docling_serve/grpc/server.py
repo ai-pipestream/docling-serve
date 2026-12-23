@@ -242,9 +242,9 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
     ) -> _PreparedRequest:
         """Validate a convert body into enqueue parts; RequestRejected on error."""
         options_proto = body.options if body.HasField("options") else None
-        requested_formats = requested_output_formats(options_proto)
         sources = self._parse_sources(body.sources)
         options = self._parse_options(options_proto)
+        requested_formats = requested_output_formats(options_proto)  # once validated
         callbacks = self._parse_callbacks(body.callbacks)
         self._ensure_doc_format(options, requested_formats)
         target = self._parse_target(body)
@@ -277,9 +277,9 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         options_proto = (
             body.convert_options if body.HasField("convert_options") else None
         )
-        requested_formats = requested_output_formats(options_proto)
         sources = self._parse_sources(body.sources)
         options = self._parse_options(options_proto)
+        requested_formats = requested_output_formats(options_proto)  # once validated
         callbacks = self._parse_callbacks(body.callbacks)
         self._ensure_doc_format(options, requested_formats)
         target = self._parse_target(body)

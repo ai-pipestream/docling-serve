@@ -356,3 +356,18 @@ upstream so the VLM extras resolve.
 | `ExtractionVlmModelSpec.preparation`, `.local_preprocessing`, `.supported_devices` | additive (were missing on the proto) | engine | `ExtractionPreparation preparation = 12`; `ExtractionLocalPreprocessing local_preprocessing = 13`; `repeated AcceleratorDevice supported_devices = 14`, where empty keeps the Pydantic default list. New closed enums `ExtractionPreparation`, `ExtractionLocalPreprocessing`, `AcceleratorDevice`. |
 | `ExtractDocumentsOptions.page_range` with an open end (`(2, sys.maxsize)`) | behavioural | serve | No proto change. `IntSpan.end` is `int32`, so `2147483647` is the wire form of an open end on the extract path and decodes to `sys.maxsize`. |
 | `ExtractionVlmModelSpec.transformers_model_type` sent as an explicit `UNSPECIFIED` | validation | serve | Rejected with `INVALID_ARGUMENT`, like the other typed enums of the message. Omit the field for the default. |
+
+## 2026-12-22: unknown enum tags in convert options are rejected
+
+No model and no proto change. The gRPC request mapping no longer drops an
+enum tag it cannot map. The rows are **breaking** for clients that send such
+tags: those requests were accepted and are now `INVALID_ARGUMENT`.
+
+| Change | Kind | Layer | Proto accommodation |
+| --- | --- | --- | --- |
+| Unknown non-zero tag on `ConvertDocumentOptions.image_export_mode`, `ocr_engine`, `pdf_backend`, `table_mode`, `pipeline`, `vlm_pipeline_model`, and on `VlmModelLocal.inference_framework`, `transformers_model_type` | validation, **breaking** (behaviour) | serve | No proto change. Was dropped, so the default ran. Now `INVALID_ARGUMENT` with the field and the tag, for example `pdf_backend tag 999 is unknown`. An omitted field and an explicit `UNSPECIFIED` keep the default. |
+| Unknown tag in `ConvertDocumentOptions.from_formats` or `to_formats` | validation, **breaking** (behaviour) | serve | No proto change. The entry was dropped, and a list with no entry left became the default list. Now `INVALID_ARGUMENT`. An omitted (empty) list keeps the default. |
+| Unknown tag in `classification_allow` or `classification_deny` of `PictureDescriptionLocal`, `PictureDescriptionApi`, `PictureDescriptionVlmEngineOptions` | validation, **breaking** (behaviour) | serve | No proto change. The entry was skipped. An allow list with no entry left was empty, and docling reads an empty allow list as no filter, so pictures the client excluded were described, also by a remote API. Now `INVALID_ARGUMENT` with the full field path, for example `picture_description_api.classification_allow tag 999 is unknown`. An omitted list is unchanged. |
+| `UNSPECIFIED` entry inside `from_formats`, `to_formats`, `classification_allow`, `classification_deny` | validation, **breaking** (behaviour) | serve | No proto change. Was dropped. Now `INVALID_ARGUMENT` (`<field> contains UNSPECIFIED`), as in the other repeated request enums. |
+| A tag the proto defines but the installed docling lacks, on all fields above | validation, **breaking** (behaviour) | serve / engine | No proto change. `pipeline` already rejected it. The other fields dropped it. Now `INVALID_ARGUMENT`: `<field> <TAG_NAME> is not supported by the installed docling engine`. |
+| `*_raw` companions | unchanged | serve | A raw value sent with an unknown tag still carries the value. A typed OCR enum with an unknown tag and no usable raw value was already rejected; the text now names the tag. |
