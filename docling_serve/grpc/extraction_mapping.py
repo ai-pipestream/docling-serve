@@ -9,8 +9,12 @@ for values this build does not know.
 
 from __future__ import annotations
 
+import functools
 import math
+import sys
 from typing import Optional, Union
+
+from pydantic import ValidationError
 
 from docling.datamodel.base_models import ConversionStatus, ErrorItem, InputFormat
 from docling.datamodel.extraction import (
@@ -39,6 +43,7 @@ JsonData = Union[JsonScalar, list["JsonData"], dict[str, "JsonData"]]
 
 _INT64_MIN = -(2**63)
 _INT64_MAX = 2**63 - 1
+_INT32_MAX = 2**31 - 1
 
 
 # -------------------- JsonValue --------------------
@@ -676,12 +681,11 @@ def _extraction_model_spec_data_from_proto(spec: pb.ExtractionVlmModelSpec) -> d
     if spec.HasField("transformers_model_type"):
         mapped_type = _map_transformers_model_type(spec.transformers_model_type)
         if mapped_type is None:
-            if spec.transformers_model_type != 0:
-                raise ValueError(
-                    f"{field}.model_spec.transformers_model_type is not a known type"
-                )
-        else:
-            spec_data["transformers_model_type"] = mapped_type
+            raise ValueError(
+                f"{field}.model_spec.transformers_model_type is unspecified or "
+                f"unknown ({spec.transformers_model_type})"
+            )
+        spec_data["transformers_model_type"] = mapped_type
     if spec.HasField("preparation"):
         spec_data["preparation"] = _required_enum(
             _PREPARATION_FROM,
@@ -786,7 +790,12 @@ def extract_options_from_proto(message: pb.ExtractDocumentsOptions):
             "extraction_input_channels",
         )
     if message.HasField("page_range"):
-        data["page_range"] = (message.page_range.start, message.page_range.end)
+        end = message.page_range.end
+        # IntSpan is int32, so its maximum is the wire form of an open end.
+        data["page_range"] = (
+            message.page_range.start,
+            sys.maxsize if end == _INT32_MAX else end,
+        )
     if message.HasField("extraction_raw_text"):
         data["extraction_raw_text"] = _required_enum(
             _RAW_TEXT_FROM, message.extraction_raw_text, "extraction_raw_text"
@@ -813,6 +822,40 @@ def extract_sources_request_from_proto(message: pb.ExtractDocumentRequest):
     return ExtractSourcesRequest(**data)
 
 
+class _UnmappedConfigError(ValueError):
+    """A custom config value has no wire form. The text never holds the value."""
+
+
+def _hide_input_values(encode):
+    """Keep custom config values out of the errors of an encoder.
+
+    Pydantic, protobuf and codec errors quote their input, and a custom config
+    can hold credentials. The replacement is raised outside the ``except``
+    block so the original is not reachable through ``__context__``.
+    """
+
+    @functools.wraps(encode)
+    def wrapper(config):
+        try:
+            return encode(config)
+        except _UnmappedConfigError:
+            raise
+        except ValidationError as exc:
+            # Two levels name declared fields; deeper ones can be input keys.
+            reason = ", ".join(
+                f"{'.'.join(str(part) for part in error['loc'][:2]) or 'config'}: "
+                f"{error['type']}"
+                for error in exc.errors(include_input=False, include_url=False)
+            )
+        except Exception as exc:
+            reason = type(exc).__name__
+        raise _UnmappedConfigError(
+            f"extraction_custom_config cannot be encoded ({reason})"
+        )
+
+    return wrapper
+
+
 def _fill_scalar_map(target, values: dict, field: str) -> None:
     """Copy an option dict into a map<string, ScalarValue>, keys unchanged.
 
@@ -825,24 +868,49 @@ def _fill_scalar_map(target, values: dict, field: str) -> None:
         # A ScalarValue without a kind reads back as None.
         scalar = pb.ScalarValue() if value is None else _python_to_scalar_value(value)
         if scalar is None:
-            raise ValueError(
+            raise _UnmappedConfigError(
                 f"{field}[{key!r}] ({type(value).__name__}) has no ScalarValue form"
             )
         target[key].CopyFrom(scalar)
 
 
+def _fill_engine_model_config(target: pb.EngineModelConfig, config, field: str) -> None:
+    from docling_serve.grpc.mapping import _TORCH_DTYPE_FROM_PROTO
+
+    if config.repo_id is not None:
+        target.repo_id = config.repo_id
+    if config.revision is not None:
+        target.revision = config.revision
+    if config.torch_dtype is not None:
+        if config.torch_dtype == "":
+            raise _UnmappedConfigError(f"{field}.torch_dtype is empty")
+        tags = {name: tag for tag, name in _TORCH_DTYPE_FROM_PROTO.items()}
+        if config.torch_dtype in tags:
+            target.torch_dtype = tags[config.torch_dtype]
+        else:
+            target.torch_dtype_raw = config.torch_dtype
+    if config.extra_config:
+        _fill_scalar_map(
+            target.extra_config, config.extra_config, f"{field}.extra_config"
+        )
+    if config.min_engine_version is not None:
+        target.min_engine_version = config.min_engine_version
+
+
 def _vlm_model_spec_to_proto(spec) -> pb.VlmModelSpec:
+    if spec.supported_engines is not None and not spec.supported_engines:
+        # An empty repeated field reads back as None: every engine supported.
+        raise _UnmappedConfigError("an empty supported_engines has no proto form")
     message = pb.VlmModelSpec(
         name=spec.name,
         default_repo_id=spec.default_repo_id,
+        revision=spec.revision,
         prompt=spec.prompt,
         response_format=_response_format_to_proto(spec.response_format),
         trust_remote_code=spec.trust_remote_code,
         temperature=spec.temperature,
         max_new_tokens=spec.max_new_tokens,
     )
-    if spec.revision:
-        message.revision = spec.revision
     if spec.supported_engines:
         message.supported_engines.extend(
             _vlm_engine_type_to_proto(engine) for engine in spec.supported_engines
@@ -850,20 +918,9 @@ def _vlm_model_spec_to_proto(spec) -> pb.VlmModelSpec:
     for engine, config in spec.engine_overrides.items():
         entry = message.engine_overrides.add()
         entry.engine_type = _vlm_engine_type_to_proto(engine)
-        if config.repo_id is not None:
-            entry.config.repo_id = config.repo_id
-        if config.revision is not None:
-            entry.config.revision = config.revision
-        if config.torch_dtype is not None:
-            entry.config.torch_dtype_raw = config.torch_dtype
-        if config.extra_config:
-            _fill_scalar_map(
-                entry.config.extra_config,
-                config.extra_config,
-                f"engine_overrides[{engine.value}].extra_config",
-            )
-        if config.min_engine_version is not None:
-            entry.config.min_engine_version = config.min_engine_version
+        _fill_engine_model_config(
+            entry.config, config, f"engine_overrides[{engine.value}]"
+        )
     for engine, config in spec.api_overrides.items():
         entry = message.api_overrides.add()
         entry.engine_type = _vlm_engine_type_to_proto(engine)
@@ -888,6 +945,7 @@ def _vlm_model_spec_to_proto(spec) -> pb.VlmModelSpec:
     return message
 
 
+@_hide_input_values
 def extraction_vlm_model_spec_to_proto(spec) -> pb.ExtractionVlmModelSpec:
     message = pb.ExtractionVlmModelSpec(
         base=_vlm_model_spec_to_proto(spec),
@@ -925,13 +983,9 @@ def extraction_vlm_model_spec_to_proto(spec) -> pb.ExtractionVlmModelSpec:
 
 
 def extraction_vlm_model_spec_from_proto(message: pb.ExtractionVlmModelSpec):
-    wrapped = pb.ExtractionVlmOptions(
-        engine_options=pb.BaseVlmEngineOptions(
-            engine_type=pb.VLM_ENGINE_TYPE_TRANSFORMERS
-        ),
-        model_spec=message,
-    )
-    return extraction_vlm_options_from_proto(wrapped).model_spec
+    from docling.datamodel.extraction_options import ExtractionVlmModelSpec
+
+    return ExtractionVlmModelSpec(**_extraction_model_spec_data_from_proto(message))
 
 
 def _engine_options_to_proto(engine_options) -> pb.BaseVlmEngineOptions:
@@ -942,7 +996,7 @@ def _engine_options_to_proto(engine_options) -> pb.BaseVlmEngineOptions:
     """
     engine_type = engine_options.engine_type
     if VlmEngineType.is_api_variant(engine_type):
-        raise ValueError(
+        raise _UnmappedConfigError(
             f"engine_options for the {engine_type.value} engine are not mapped to proto"
         )
     defaults = type(engine_options)(engine_type=engine_type)
@@ -953,7 +1007,7 @@ def _engine_options_to_proto(engine_options) -> pb.BaseVlmEngineOptions:
         and getattr(engine_options, name) != getattr(defaults, name)
     ]
     if unmapped:
-        raise ValueError(
+        raise _UnmappedConfigError(
             f"engine_options fields {', '.join(unmapped)} are not mapped to proto"
         )
     message = pb.BaseVlmEngineOptions(
@@ -965,7 +1019,13 @@ def _engine_options_to_proto(engine_options) -> pb.BaseVlmEngineOptions:
     return message
 
 
+@_hide_input_values
 def extraction_vlm_options_to_proto(options) -> pb.ExtractionVlmOptions:
+    """Encode ExtractionVlmOptions, or a dict that validates as one."""
+    from docling.datamodel.extraction_options import ExtractionVlmOptions
+
+    if isinstance(options, dict):
+        options = ExtractionVlmOptions.model_validate(options)
     message = pb.ExtractionVlmOptions(
         engine_options=_engine_options_to_proto(options.engine_options),
         model_spec=extraction_vlm_model_spec_to_proto(options.model_spec),
@@ -985,19 +1045,16 @@ def extract_options_to_proto(options) -> pb.ExtractDocumentsOptions:
         extraction_raw_text=_RAW_TEXT_TO[options.extraction_raw_text],
     )
     if options.extraction_preset is not None:
+        if options.extraction_preset == "":
+            raise ValueError("extraction_preset is empty")
         tag = _EXTRACTION_PRESET_TO.get(options.extraction_preset)
         if tag is None:
             message.extraction_preset_raw = options.extraction_preset
         else:
             message.extraction_preset = tag
-    custom = options.extraction_custom_config
-    if custom is not None:
-        if isinstance(custom, dict):
-            from docling.datamodel.extraction_options import ExtractionVlmOptions
-
-            custom = ExtractionVlmOptions.model_validate(custom)
+    if options.extraction_custom_config is not None:
         message.extraction_custom_config.CopyFrom(
-            extraction_vlm_options_to_proto(custom)
+            extraction_vlm_options_to_proto(options.extraction_custom_config)
         )
     if options.extraction_input_channels is not None:
         message.extraction_input_channels = _CHANNEL_TO[
@@ -1005,8 +1062,13 @@ def extract_options_to_proto(options) -> pb.ExtractDocumentsOptions:
         ]
     default_page_range = ExtractDocumentsOptions.model_fields["page_range"].default
     if options.page_range != default_page_range:
-        message.page_range.start = options.page_range[0]
-        message.page_range.end = options.page_range[1]
+        start, end = options.page_range
+        # IntSpan is int32, so its maximum is the wire form of an open end.
+        wire_end = _INT32_MAX if end == sys.maxsize else end
+        if start > _INT32_MAX or wire_end > _INT32_MAX:
+            raise ValueError("page_range does not fit the int32 IntSpan")
+        message.page_range.start = start
+        message.page_range.end = wire_end
     return message
 
 

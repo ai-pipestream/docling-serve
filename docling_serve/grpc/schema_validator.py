@@ -217,10 +217,6 @@ ALLOWED_COERCIONS: dict[str, tuple[str, str]] = {
         "optional<enum:ChannelSelection>",
         "optional<enum:ExtractionChannelSelection>",
     ),
-    "extraction_custom_config": (
-        "union<message:ExtractionVlmOptions,dict>",
-        "message:ExtractionVlmOptions",
-    ),
     "ExtractDocumentsOptions.extraction_custom_config": (
         "union<message:ExtractionVlmOptions,dict>",
         "message:ExtractionVlmOptions",
@@ -239,14 +235,6 @@ ALLOWED_COERCIONS: dict[str, tuple[str, str]] = {
     "ExtractionVlmModelSpec.local_preprocessing": (
         "string",
         "optional<enum:ExtractionLocalPreprocessing>",
-    ),
-    "VlmModelSpec.engine_overrides": (
-        "map<enum:VlmEngineType,message:EngineModelConfig>",
-        "list<message:EngineModelConfigEntry>",
-    ),
-    "VlmModelSpec.api_overrides": (
-        "map<enum:VlmEngineType,message:ApiModelConfig>",
-        "list<message:ApiModelConfigEntry>",
     ),
     "ExtractionVlmModelSpec.engine_overrides": (
         "map<enum:VlmEngineType,message:EngineModelConfig>",
@@ -605,6 +593,13 @@ _PROTO_ONLY_FIELD_NAMES: set[str] = {
     # maps this message via mapping.to_pdf_backend_options and forwards it as
     # Task.pdf_backend_options onto PdfFormatOption.backend_options.
     "pdf_backend_options",
+}
+
+# Proto-only fields scoped to one message, as "<ProtoMessage>.<field>".
+_PROTO_ONLY_QUALIFIED_FIELDS: set[str] = {
+    # Declared by the inline engine subclasses (Transformers, MLX, vLLM, auto),
+    # not by the BaseVlmEngineOptions base that names the message.
+    "BaseVlmEngineOptions.trust_remote_code",
 }
 
 # Wire form of Pydantic `extra="allow"` payloads on serve connector models
@@ -1449,6 +1444,8 @@ def _compare_fields(  # noqa: C901
             # already covered under another wire name / message.
             if any(part in _PROTO_ONLY_FIELD_NAMES for part in path.split(".")):
                 continue
+            if f"{context}{path}" in _PROTO_ONLY_QUALIFIED_FIELDS:
+                continue
             # Enum fallback *_raw companion fields.
             parts = path.rsplit(".", 1)
             if (parts[-1] if len(parts) > 1 else path) in _RAW_FALLBACK_SUFFIXES:
@@ -1657,6 +1654,7 @@ def validate_serve_types_schema() -> None:
         ZipTarget,
     )
     from docling.datamodel.service.tasks import TaskProcessingMeta
+    from docling.models.inference_engines.vlm.base import BaseVlmEngineOptions
 
     from docling_serve.capabilities import (
         CapabilitiesResponse,
@@ -1745,6 +1743,7 @@ def validate_serve_types_schema() -> None:
         (ExtractDocumentsOptions, "ExtractDocumentsOptions"),
         (ExtractionVlmOptions, "ExtractionVlmOptions"),
         (ExtractionVlmModelSpec, "ExtractionVlmModelSpec"),
+        (BaseVlmEngineOptions, "BaseVlmEngineOptions"),
         (ExtractionTaskResult, "ExtractionTaskResult"),
         (ExtractDocumentResponse, "ExtractDocumentResponse"),
         (ExtractionDocumentResult, "ExtractionDocumentResult"),
