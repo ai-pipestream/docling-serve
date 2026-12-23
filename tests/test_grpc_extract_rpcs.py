@@ -9,6 +9,7 @@ import pytest
 
 from docling.datamodel.extraction import DocumentScope, ExtractionItem
 from docling.datamodel.service.responses import (
+    ExtractDocumentResponse,
     ExtractionDocumentResult,
     ExtractionTaskResult,
 )
@@ -18,6 +19,7 @@ from docling_jobkit.datamodel.task import Task
 from docling_jobkit.datamodel.task_meta import TaskStatus, TaskType
 
 from docling_serve.grpc.extraction_mapping import (
+    extract_document_response_from_proto,
     extract_options_from_proto,
     extract_sources_request_from_proto,
     extraction_spec_from_proto,
@@ -311,8 +313,6 @@ def test_extract_source_async_server_identity(allow: bool):
 
 
 def test_get_extract_result_in_body_round_trip():
-    from docling_serve.grpc.extraction_mapping import extraction_task_result_from_proto
-
     result = ExtractionTaskResult(
         documents=[
             ExtractionDocumentResult(
@@ -332,6 +332,7 @@ def test_get_extract_result_in_body_round_trip():
             processing_time=1.0,
             num_converted=1,
             num_succeeded=1,
+            num_partially_succeeded=0,
             num_failed=0,
         )
     )
@@ -343,7 +344,18 @@ def test_get_extract_result_in_body_round_trip():
         )
     )
     assert resp.WhichOneof("result") == "response"
-    assert extraction_task_result_from_proto(resp.response) == result
+    envelope = extract_document_response_from_proto(resp.response)
+    assert envelope == ExtractDocumentResponse(
+        documents=result.documents,
+        processing_time=1.0,
+        num_converted=1,
+        num_succeeded=1,
+        num_partially_succeeded=0,
+        num_failed=0,
+    )
+    assert resp.response.num_converted == 1
+    assert resp.response.processing_time == 1.0
+    assert resp.response.version == "1.0.0"
 
 
 def test_get_extract_result_rejects_convert_result():

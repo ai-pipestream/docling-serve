@@ -346,3 +346,13 @@ upstream so the VLM extras resolve.
 | --- | --- | --- | --- |
 | `CapabilitiesResponse.extraction` changed from `StageCapabilities` to `ExtractionCapabilities` with `ExtractionInputCapabilities` (`#838`) | additive response | serve REST+gRPC | Added `ExtractionInputCapabilities` (1-7, `formats` typed as `repeated InputFormat`) and `ExtractionCapabilities` (1-4 matching `StageCapabilities` for wire compatibility plus `ExtractionInputCapabilities input = 5`); updated `CapabilitiesResponse.extraction = 10` and `capabilities_to_proto`. |
 | `docling-slim 2.159.1` and `docling-jobkit` fork pin `ab265956` (`c7320de`, `#319`) | dep bump / pin | engine / jobkit | No new serve request or response fields from `docling-slim 2.159.1` (`#4088` TableFormer grid alignment only) or `docling-jobkit #319`. |
+
+## 2026-12-22: typed extraction request and result parity (slim 2.159.1)
+
+| Change | Kind | Layer | Proto accommodation |
+| --- | --- | --- | --- |
+| `GET /v1/result` for an extract task returns `ExtractDocumentResponse` (`num_converted`, `num_succeeded`, `num_partially_succeeded`, `num_failed`, `version`, `documents`, `processing_time`) | **breaking** (wire) | serve | `GetExtractResultResponse`: `ExtractionTaskResult response = 1` → `reserved 1`; `ExtractDocumentResponse response = 5`. **Breaking** for clients reading tag 1: they see no `result` arm until they regenerate. |
+| `ExtractionVlmModelSpec.transformers_model_type` is the `TransformersModelType` enum | tightened | engine | `optional string transformers_model_type = 8` → `reserved 8`; `optional TransformersModelType transformers_model_type = 15`. **Breaking** for clients that send tag 8: the server ignores it and applies the default (`automodel-imagetexttotext`). |
+| `ExtractionVlmModelSpec.preparation`, `.local_preprocessing`, `.supported_devices` | additive (were missing on the proto) | engine | `ExtractionPreparation preparation = 12`; `ExtractionLocalPreprocessing local_preprocessing = 13`; `repeated AcceleratorDevice supported_devices = 14`, where empty keeps the Pydantic default list. New closed enums `ExtractionPreparation`, `ExtractionLocalPreprocessing`, `AcceleratorDevice`. |
+| `ExtractDocumentsOptions.page_range` with an open end (`(2, sys.maxsize)`) | behavioural | serve | No proto change. `IntSpan.end` is `int32`, so `2147483647` is the wire form of an open end on the extract path and decodes to `sys.maxsize`. |
+| `ExtractionVlmModelSpec.transformers_model_type` sent as an explicit `UNSPECIFIED` | validation | serve | Rejected with `INVALID_ARGUMENT`, like the other typed enums of the message. Omit the field for the default. |

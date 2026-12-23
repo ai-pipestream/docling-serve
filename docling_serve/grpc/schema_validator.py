@@ -205,6 +205,45 @@ ALLOWED_COERCIONS: dict[str, tuple[str, str]] = {
         "list<string>",
         "list<enum:InputFormat>",
     ),
+    # Extraction request/result closed literals and JsonValue objects.
+    "extraction_output_mode": ("string", "optional<enum:ExtractionOutputMode>"),
+    "ExtractionVlmOptions.output_mode": (
+        "string",
+        "optional<enum:ExtractionOutputMode>",
+    ),
+    "extraction_raw_text": ("string", "optional<enum:ExtractionRawTextPolicy>"),
+    "extraction_preset": ("optional<string>", "optional<enum:ExtractionPreset>"),
+    "extraction_input_channels": (
+        "optional<enum:ChannelSelection>",
+        "optional<enum:ExtractionChannelSelection>",
+    ),
+    "ExtractDocumentsOptions.extraction_custom_config": (
+        "union<message:ExtractionVlmOptions,dict>",
+        "message:ExtractionVlmOptions",
+    ),
+    "**.json_schema": ("optional<map<string,JsonValue>>", "message:JsonObject"),
+    "**.native_template": ("optional<map<string,JsonValue>>", "message:JsonObject"),
+    "**.extracted_data": ("optional<map<string,JsonValue>>", "message:JsonObject"),
+    "**.usage": ("optional<map<string,JsonValue>>", "message:JsonObject"),
+    "**.extra_processor_kwargs": ("dict", "message:JsonObject"),
+    "**.extra_chat_template_kwargs": ("map<string,Any>", "message:JsonObject"),
+    "**.validation_status": ("string", "enum:ExtractionValidationStatus"),
+    "ExtractionVlmModelSpec.preparation": (
+        "string",
+        "optional<enum:ExtractionPreparation>",
+    ),
+    "ExtractionVlmModelSpec.local_preprocessing": (
+        "string",
+        "optional<enum:ExtractionLocalPreprocessing>",
+    ),
+    "ExtractionVlmModelSpec.engine_overrides": (
+        "map<enum:VlmEngineType,message:EngineModelConfig>",
+        "list<message:EngineModelConfigEntry>",
+    ),
+    "ExtractionVlmModelSpec.api_overrides": (
+        "map<enum:VlmEngineType,message:ApiModelConfig>",
+        "list<message:ApiModelConfigEntry>",
+    ),
 }
 
 # Pydantic models whose proto counterpart carries a different message name.
@@ -213,6 +252,7 @@ ALLOWED_COERCIONS: dict[str, tuple[str, str]] = {
 # rather than by class name.
 _MESSAGE_NAME_EQUIVALENCES: dict[str, str] = {
     "ConvertDocumentsOptions": "ConvertDocumentOptions",
+    "ExtractSourcesRequest": "ExtractDocumentRequest",
     "ExportDocumentResponse": "DocumentResponse",
     "DocumentResultItem": "Document",
     "ChunkedDocumentResultItem": "Chunk",
@@ -229,6 +269,14 @@ _MESSAGE_NAME_EQUIVALENCES: dict[str, str] = {
 _NESTED_LEAF_MODELS: set[str] = {
     "ConvertDocumentsOptions",
     "ExportDocumentResponse",
+    "ExtractDocumentsOptions",
+    "ExtractionSpec",
+    "ExtractionVlmOptions",
+    "ExtractionVlmModelSpec",
+    "ExtractionItem",
+    "ExtractionDocumentResult",
+    "VlmInferenceMetadata",
+    "BaseVlmEngineOptions",
 }
 
 # Proto messages that are oneof wrappers around Pydantic-side types.
@@ -281,6 +329,7 @@ _ONEOF_WRAPPER_MESSAGES: dict[str, set[str]] = {
         "GoogleDriveTarget",
         "GenericTargetRequest",
     },
+    "ExtractionScope": {"DocumentScope", "PageScope"},
 }
 
 # Pydantic tuple types that map to a named proto message with matching fields.
@@ -348,6 +397,8 @@ _BASE_FIELD_WRAPPERS: dict[str, str] = {
     "OcrMacOptions": "base",
     "NemotronOcrOptions": "base",
     "KserveV2OcrOptions": "base",
+    # ExtractionVlmModelSpec extends VlmModelSpec; the proto embeds the base.
+    "ExtractionVlmModelSpec": "base",
 }
 
 # Presence wrappers around one repeated field: list[X] | None upstream, where
@@ -380,6 +431,19 @@ _PROTO_LEAF_MESSAGES: set[str] = {
     "ConvertDocumentOptions",
     "DocumentResponse",
     "ExportDocumentResponse",
+    # Typed JSON object. Pydantic uses dict[str, JsonValue].
+    "JsonValue",
+    "JsonObject",
+    "JsonArray",
+    # Validated as their own top-level extraction pairs.
+    "ExtractDocumentsOptions",
+    "ExtractionSpec",
+    "ExtractionVlmOptions",
+    "ExtractionVlmModelSpec",
+    "ExtractionItem",
+    "ExtractionDocumentResult",
+    "VlmInferenceMetadata",
+    "BaseVlmEngineOptions",
 }
 
 # Proto paths that exist as named fields on the proto side but are
@@ -531,6 +595,13 @@ _PROTO_ONLY_FIELD_NAMES: set[str] = {
     "pdf_backend_options",
 }
 
+# Proto-only fields scoped to one message, as "<ProtoMessage>.<field>".
+_PROTO_ONLY_QUALIFIED_FIELDS: set[str] = {
+    # Declared by the inline engine subclasses (Transformers, MLX, vLLM, auto),
+    # not by the BaseVlmEngineOptions base that names the message.
+    "BaseVlmEngineOptions.trust_remote_code",
+}
+
 # Wire form of Pydantic `extra="allow"` payloads on serve connector models
 # (GenericSource.attributes / GenericTarget.attributes). The Pydantic side has
 # no declared field for the extras, so the map is matched by type, not name.
@@ -571,6 +642,12 @@ _PYDANTIC_ONLY_DISCRIMINATORS: dict[str, set[str]] = {
     "ProgressUpdateProcessed": {"kind"},
     "ProgressDocumentCompleted": {"kind"},
     "ProgressTaskCompleted": {"kind"},
+    # Extraction result and scope discriminators are encoded on the wire
+    # without a kind field (ExtractionTaskResult is documents-only;
+    # ExtractionScope uses a oneof).
+    "ExtractionTaskResult": {"kind"},
+    "DocumentScope": {"kind"},
+    "PageScope": {"kind"},
 }
 
 
@@ -631,6 +708,10 @@ _RAW_FALLBACK_SUFFIXES: set[str] = {
     "passes_raw",
     "triple_regions_raw",
     "numbering_schemes_raw",
+    "prompt_style_raw",
+    "extraction_preset_raw",
+    "validation_status_raw",
+    "stop_reason_raw",
 }
 
 _WRAPPER_MEMBER_NAMES: set[str] = {
@@ -784,8 +865,8 @@ def _normalize_pydantic_type(tp: Any) -> str:  # noqa: C901
         inner = ",".join(_normalize_pydantic_type(a) for a in non_none)
         return f"union<{inner}>"
 
-    # List[T]
-    if origin is list:
+    # List[T] and Set[T] (proto repeated has no set type)
+    if origin is list or origin is set:
         if args:
             inner = _normalize_pydantic_type(args[0])
             return f"list<{inner}>"
@@ -1363,6 +1444,8 @@ def _compare_fields(  # noqa: C901
             # already covered under another wire name / message.
             if any(part in _PROTO_ONLY_FIELD_NAMES for part in path.split(".")):
                 continue
+            if f"{context}{path}" in _PROTO_ONLY_QUALIFIED_FIELDS:
+                continue
             # Enum fallback *_raw companion fields.
             parts = path.rsplit(".", 1)
             if (parts[-1] if len(parts) > 1 else path) in _RAW_FALLBACK_SUFFIXES:
@@ -1504,6 +1587,17 @@ def validate_serve_types_schema() -> None:
     Logs warnings for missing fields.
     """
     from docling.datamodel.base_models import ErrorItem
+    from docling.datamodel.extraction import (
+        DocumentScope,
+        ExtractionItem,
+        ExtractionSpec,
+        PageScope,
+        VlmInferenceMetadata,
+    )
+    from docling.datamodel.extraction_options import (
+        ExtractionVlmModelSpec,
+        ExtractionVlmOptions,
+    )
     from docling.datamodel.pipeline_options import OcrOptions
     from docling.datamodel.service.callbacks import (
         CallbackSpec,
@@ -1514,11 +1608,15 @@ def validate_serve_types_schema() -> None:
         ProgressTaskCompleted,
         ProgressUpdateProcessed,
     )
-    from docling.datamodel.service.options import ConvertDocumentsOptions
+    from docling.datamodel.service.options import (
+        ConvertDocumentsOptions,
+        ExtractDocumentsOptions,
+    )
     from docling.datamodel.service.requests import (
         AzureBlobSourceRequest,
         BatchConvertSourcesRequest,
         ConvertSourcesRequest,
+        ExtractSourcesRequest,
         FileSourceRequest,
         GenericSourceRequest,
         GenericTargetRequest,
@@ -1535,6 +1633,9 @@ def validate_serve_types_schema() -> None:
         ConvertDocumentResponse,
         DocumentArtifactItem,
         DocumentResultItem,
+        ExtractDocumentResponse,
+        ExtractionDocumentResult,
+        ExtractionTaskResult,
         PresignedUrlConvertDocumentResponse,
         PresignedUrlConvertResponse,
         PublicFailureInfo,
@@ -1553,6 +1654,7 @@ def validate_serve_types_schema() -> None:
         ZipTarget,
     )
     from docling.datamodel.service.tasks import TaskProcessingMeta
+    from docling.models.inference_engines.vlm.base import BaseVlmEngineOptions
 
     from docling_serve.capabilities import (
         CapabilitiesResponse,
@@ -1635,6 +1737,20 @@ def validate_serve_types_schema() -> None:
         (LimitsCapabilities, "LimitsCapabilities"),
         (FeatureCapabilities, "FeatureCapabilities"),
         (CapabilitiesResponse, "CapabilitiesResponse"),
+        # Extraction request and result (serve v1.43 /v1/extract)
+        (ExtractSourcesRequest, "ExtractDocumentRequest"),
+        (ExtractionSpec, "ExtractionSpec"),
+        (ExtractDocumentsOptions, "ExtractDocumentsOptions"),
+        (ExtractionVlmOptions, "ExtractionVlmOptions"),
+        (ExtractionVlmModelSpec, "ExtractionVlmModelSpec"),
+        (BaseVlmEngineOptions, "BaseVlmEngineOptions"),
+        (ExtractionTaskResult, "ExtractionTaskResult"),
+        (ExtractDocumentResponse, "ExtractDocumentResponse"),
+        (ExtractionDocumentResult, "ExtractionDocumentResult"),
+        (ExtractionItem, "ExtractionItem"),
+        (VlmInferenceMetadata, "VlmInferenceMetadata"),
+        (DocumentScope, "DocumentScope"),
+        (PageScope, "PageScope"),
     ]
 
     # Every concrete OcrOptions subclass is walked. A field slim adds later

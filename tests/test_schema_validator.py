@@ -73,6 +73,18 @@ def test_serve_types_covers_response_side_messages():
         "ProgressUpdateProcessed",
         "ProgressDocumentCompleted",
         "ProgressTaskCompleted",
+        "ExtractDocumentRequest",
+        "ExtractionSpec",
+        "ExtractDocumentsOptions",
+        "ExtractionVlmOptions",
+        "ExtractionVlmModelSpec",
+        "ExtractionTaskResult",
+        "ExtractDocumentResponse",
+        "ExtractionDocumentResult",
+        "ExtractionItem",
+        "VlmInferenceMetadata",
+        "DocumentScope",
+        "PageScope",
     ):
         assert f'"{proto_name}"' in source, proto_name
 

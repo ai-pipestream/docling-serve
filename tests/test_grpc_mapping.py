@@ -1832,14 +1832,29 @@ def test_result_union_arms_cover_docling_task_result():
         "PresignedArtifactResult",
         "ExtractionTaskResult",
     }, members
-    # ExtractionTaskResult is the extract task's union arm. It has its own typed
-    # message, round-tripped in tests/test_grpc_v143_parity.py.
-    from docling_serve.grpc.gen.ai.docling.serve.v1 import docling_serve_types_pb2
+    # ExtractionTaskResult is the extract task's union arm. GetExtractResult
+    # returns the REST ExtractDocumentResponse envelope.
+    from docling_serve.grpc.gen.ai.docling.serve.v1 import (
+        docling_serve_pb2,
+        docling_serve_types_pb2,
+    )
 
     assert (
         "ExtractionTaskResult"
         in docling_serve_types_pb2.DESCRIPTOR.message_types_by_name
     )
+    extract_arms = {
+        f.message_type.name
+        for f in docling_serve_pb2.GetExtractResultResponse.DESCRIPTOR.oneofs_by_name[
+            "result"
+        ].fields
+    }
+    assert extract_arms == {
+        "ExtractDocumentResponse",
+        "RemoteTargetResult",
+        "PresignedArtifactResult",
+        "TaskFailureResult",
+    }
     # Same arms on the sync response so unary/async are symmetric.
     sync_arms = {
         f.message_type.name
