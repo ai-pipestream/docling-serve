@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections import ChainMap, UserDict, UserList
+from collections import ChainMap, UserDict, UserList, deque
 from types import MappingProxyType
 
 import grpc
@@ -453,6 +453,39 @@ class _HidingTuple(tuple):
         return iter(["safe"])
 
 
+class _YieldingSet(set):
+    def __init__(self, item):
+        super().__init__(["safe"])
+        self._item = item
+
+    def __iter__(self):
+        yield self._item
+
+
+class _YieldingFrozenset(frozenset):
+    def __new__(cls, item):
+        obj = super().__new__(cls, ["safe"])
+        obj._item = item
+        return obj
+
+    def __iter__(self):
+        yield self._item
+
+
+class _YieldingDeque(deque):
+    def __init__(self, item):
+        super().__init__(["safe"])
+        self._item = item
+
+    def __iter__(self):
+        yield self._item
+
+
+class _HidingOSError(OSError):
+    filename = "safe"
+    filename2 = "safe2"
+
+
 class _RaisingList(list):
     def __iter__(self):
         raise RuntimeError("no items")
@@ -474,12 +507,17 @@ def _holders():
     yield "overridden_args", _OwnArgs(error)
     yield "list_hiding_its_items", RuntimeError(_HidingList([error]))
     yield "tuple_hiding_its_items", RuntimeError(_HidingTuple([error]))
+    yield "set_yielding_error", RuntimeError(_YieldingSet(error))
+    yield "frozenset_yielding_error", RuntimeError(_YieldingFrozenset(error))
+    yield "deque_yielding_error", RuntimeError(_YieldingDeque(error))
     yield "user_list", RuntimeError(UserList([error]))
     yield "user_dict", RuntimeError(UserDict(a=error))
     yield "chain_map", RuntimeError(ChainMap({}, {"a": error}))
     yield "mapping_proxy", RuntimeError(MappingProxyType({"a": error}))
     yield "http_detail", HTTPException(status_code=500, detail=error)  # type: ignore[arg-type]
     yield "os_error_filename", OSError(5, "failed", error)
+    yield "os_error_overridden_filename", _HidingOSError(5, "failed", error)
+    yield "os_error_overridden_filename2", _HidingOSError(5, "failed", "a", None, error)
     yield "group_member", ExceptionGroup("batch", [RuntimeError(error)])
 
 
@@ -563,6 +601,29 @@ def test_override_that_raises_does_not_hide_the_text(error):
 def test_argument_without_a_validation_error_is_printed():
     error = RuntimeError("queue is down", {"queue": ["convert"]}, ValueError("full"))
     assert public_error_text(error) == str(error)
+
+
+def test_unbounded_container_walk_stops_and_withholds():
+    """A container whose wrapper property generates fresh objects must not loop."""
+
+    class _WalkDidNotStop(BaseException):
+        pass
+
+    reads = 0
+
+    class _GrowingUserList(UserList):
+        def __init__(self):
+            pass
+
+        @property
+        def data(self):
+            nonlocal reads
+            reads += 1
+            if reads > 60_000:
+                raise _WalkDidNotStop("walk did not bound visited objects")
+            return [_GrowingUserList()]
+
+    assert public_error_text(RuntimeError(_GrowingUserList())) == WITHHELD
 
 
 def test_response_validation_error_of_fastapi_is_withheld():

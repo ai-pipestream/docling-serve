@@ -2,7 +2,6 @@
 
 import functools
 import logging
-import traceback
 from collections.abc import Callable
 from typing import Any
 
@@ -20,11 +19,7 @@ from opentelemetry.sdk.resources import (
 )
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 
-from docling_serve.public_errors import (
-    has_validation_error,
-    public_error_text,
-    public_traceback,
-)
+from docling_serve.public_errors import public_exception_details
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +41,7 @@ def record_public_exception(span: Span, exc: BaseException) -> None:
     ``set_status_on_exception=False``. If not, the span records the raw error
     again when it ends.
     """
-    text = public_error_text(exc)
-    if has_validation_error(exc):
-        stacktrace = public_traceback(exc)
-    else:
-        stacktrace = "".join(traceback.format_exception(exc))
+    text, stacktrace = public_exception_details(exc)
     module, name = type(exc).__module__, type(exc).__qualname__
     # The same event as ``span.record_exception``, which calls ``str(exc)``.
     span.add_event(

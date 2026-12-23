@@ -3,7 +3,6 @@ import traceback
 from collections import ChainMap, UserDict, UserList, deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any
 from urllib.parse import quote
 
 from fastapi.exceptions import ValidationException
@@ -20,6 +19,19 @@ _NOTES_FAILED = "<exception notes failed>"
 _GROUP_TOO_DEEP = "<group not shown: nested too deep>"
 # The interpreter prints groups to this depth.
 _MAX_GROUP_DEPTH = 10
+# Cap object-graph inspection so huge or self-generating wrappers fail closed quickly.
+_MAX_WALK_STEPS = 50_000
+_VALIDATION_ERRORS = (ValidationError, ValidationException)
+_LEAF_TYPES = frozenset({str, int, float, bool, bytes, type(None)})
+
+_EXC_ARGS = vars(BaseException)["args"].__get__
+_EXC_CAUSE = vars(BaseException)["__cause__"].__get__
+_EXC_CONTEXT = vars(BaseException)["__context__"].__get__
+_EXC_TRACEBACK = vars(BaseException)["__traceback__"].__get__
+_EXC_SUPPRESS = vars(BaseException)["__suppress_context__"].__get__
+_GROUP_EXCEPTIONS = vars(BaseExceptionGroup)["exceptions"].__get__
+_OS_FILENAME = vars(OSError)["filename"].__get__
+_OS_FILENAME2 = vars(OSError)["filename2"].__get__
 
 
 def public_error_text(exc: BaseException) -> str:
@@ -51,74 +63,116 @@ def public_traceback(exc: BaseException) -> str:
     return _format_chain(exc, set(), has_validation_error(exc))
 
 
+def format_withheld_traceback(exc: BaseException) -> str:
+    """Format ``exc`` with non-validation error text and notes already withheld."""
+    return _format_chain(exc, set(), True)
+
+
+def public_exception_details(exc: BaseException) -> tuple[str, str]:
+    """Return ``(text, stacktrace)`` for ``exc`` with a single validation walk."""
+    linked = has_validation_error(exc)
+    if isinstance(exc, ValidationError):
+        text = _validation_text(exc)
+    elif linked:
+        text = _WITHHELD
+    else:
+        text = _text(str, exc)
+    if linked:
+        stacktrace = _format_chain(exc, set(), True)
+    else:
+        stacktrace = "".join(traceback.format_exception(exc))
+    return text, stacktrace
+
+
 def has_validation_error(exc: BaseException) -> bool:
     """Tell whether ``exc`` is or holds a validation error of Pydantic or FastAPI.
 
     A context is included when ``raise ... from None`` hides it: the text of
     the new error can still quote it. The arguments, attributes and notes are
     included, also inside standard containers: an error can print them. An error
-    that cannot be read counts as one that holds a validation error.
+    that cannot be read or exceeds the walk budget counts as holding one.
     """
     seen: dict[int, object] = {}  # Keeps each object, so that no id is used again.
     pending: list[object] = [exc]
+    steps = 0
+    leaf_types = _LEAF_TYPES
+    validation_errors = _VALIDATION_ERRORS
     try:
         while pending:
-            current = pending.pop()
-            if isinstance(current, ValidationError | ValidationException):
+            steps += 1
+            if steps > _MAX_WALK_STEPS:
                 return True
-            if id(current) not in seen:
-                seen[id(current)] = current
-                pending += _held_by(current)
+            current = pending.pop()
+            if type(current) in leaf_types:
+                continue
+            if isinstance(current, validation_errors):
+                return True
+            obj_id = id(current)
+            if obj_id not in seen:
+                seen[obj_id] = current
+                held = _held_by(current)
+                if held:
+                    pending.extend(held)
     except Exception:
         return True
     return False
 
 
+def _held_by_exception(value: BaseException) -> list[object]:
+    held: list[object] = []
+    args = _EXC_ARGS(value)
+    if args:
+        held.append(args)
+    cause = _EXC_CAUSE(value)
+    if cause is not None:
+        held.append(cause)
+    context = _EXC_CONTEXT(value)
+    if context is not None:
+        held.append(context)
+    attrs = vars(value)
+    if attrs:
+        held.append(attrs)
+    if isinstance(value, BaseExceptionGroup):
+        held.append(_GROUP_EXCEPTIONS(value))
+    if isinstance(value, OSError):
+        fn1 = _OS_FILENAME(value)
+        if fn1 is not None:
+            held.append(fn1)
+        fn2 = _OS_FILENAME2(value)
+        if fn2 is not None:
+            held.append(fn2)
+    return held
+
+
 def _held_by(value: object) -> Iterable[object]:
     """Return what an error or a container holds; nothing for another object.
 
-    The stored items are read as the interpreter reads them to print the value,
-    past any override in a subclass.
+    Built-in exception slots, ``list``, ``tuple`` and ``dict`` are read from
+    their underlying storage, matching CPython's formatting; ``set``,
+    ``frozenset`` and ``deque`` are iterated via ``iter()`` because CPython's
+    ``repr`` calls their iterator.
     """
     if isinstance(value, BaseException):
-        held = [
-            _field(value, "args"),
-            _field(value, "__cause__"),
-            _field(value, "__context__"),
-            vars(value),
-        ]
-        if isinstance(value, BaseExceptionGroup):
-            held.append(_members(value))
-        if isinstance(value, OSError):
-            held += [value.filename, value.filename2]
-        return held
+        return _held_by_exception(value)
     if isinstance(value, dict):
         return [*dict.keys(value), *dict.values(value)]
     if isinstance(value, list):
         return list.__iter__(value)
     if isinstance(value, tuple):
         return tuple.__iter__(value)
-    if isinstance(value, set):
-        return set.__iter__(value)
-    if isinstance(value, frozenset):
-        return frozenset.__iter__(value)
-    if isinstance(value, deque):
-        return deque.__iter__(value)
+    if isinstance(value, set | frozenset | deque):
+        return iter(value)
+    if isinstance(value, MappingProxyType):
+        return [*value.keys(), *value.values()]
     if isinstance(value, UserDict | UserList):
         return [value.data]
     if isinstance(value, ChainMap):
         return value.maps
-    if isinstance(value, MappingProxyType):
-        return [*value.keys(), *value.values()]
-    return []
-
-
-def _field(exc: BaseException, name: str) -> Any:
-    return vars(BaseException)[name].__get__(exc)
+    return ()
 
 
 def _members(group: BaseExceptionGroup) -> tuple[BaseException, ...]:
-    return vars(BaseExceptionGroup)["exceptions"].__get__(group)
+    return _GROUP_EXCEPTIONS(group)
 
 
 def log_public_error(
@@ -188,7 +242,7 @@ def _format_chain(
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        frames = "".join(traceback.format_tb(_field(current, "__traceback__")))
+        frames = "".join(traceback.format_tb(_EXC_TRACEBACK(current)))
         notes = _notes(current)
         if isinstance(current, ValidationError):
             text = _validation_text(current)
@@ -210,13 +264,13 @@ def _format_chain(
                 )
                 lines.append(f"Group member {index}:\n{text}")
         chain.append("\n".join(lines))
-        cause = _field(current, "__cause__")
+        cause = _EXC_CAUSE(current)
         if cause is not None:
             current = cause
-        elif _field(current, "__suppress_context__"):
+        elif _EXC_SUPPRESS(current):
             current = None
         else:
-            current = _field(current, "__context__")
+            current = _EXC_CONTEXT(current)
     return "\n\nThe exception above led to this one:\n\n".join(reversed(chain))
 
 
@@ -264,7 +318,7 @@ class PublicErrorMiddleware:
                 raise
             try:
                 # The path is decoded: a line break in it would start a log line.
-                path = quote(scope["path"])
+                path = quote(scope["path"], errors="replace")
                 log_public_error(
                     _log, f"Unhandled error in {scope['method']} {path}", exc
                 )

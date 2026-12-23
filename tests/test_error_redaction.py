@@ -274,6 +274,24 @@ def test_rest_unhandled_error_log_escapes_the_path(caplog):
     assert "\nERROR: forged" not in text
 
 
+def test_rest_unhandled_error_log_handles_surrogate_in_path(caplog):
+    """A lone surrogate in the ASGI path must not drop the public traceback."""
+
+    async def failing_app(scope, receive, send):
+        raise _validation_error()
+
+    async def send(message):
+        return None
+
+    scope = {"type": "http", "method": "GET", "path": "/v1/result/\udcc3"}
+    asyncio.run(PublicErrorMiddleware(failing_app)(scope, None, send))
+    text = _logged(caplog.records)
+    assert SECRET not in text
+    assert "it could not be logged" not in text
+    assert "Unhandled error in GET /v1/result/%3F" in text
+    assert "validation error for _Model" in text
+
+
 @pytest.mark.parametrize("started", [False, True], ids=["before", "after_start"])
 def test_rest_unhandled_error_is_answered_when_the_log_fails(
     started, monkeypatch, caplog
