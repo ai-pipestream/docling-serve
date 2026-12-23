@@ -7,6 +7,7 @@ is linked to one, or holds one, can carry a copy.
 from __future__ import annotations
 
 import gc
+import importlib
 import json
 import logging
 import weakref
@@ -629,6 +630,8 @@ def _error_classes():
 
 
 def test_no_imported_error_class_is_withheld_for_its_attributes():
+    # The server brings in the error classes of what it uses.
+    importlib.import_module("docling_serve.grpc.server")
     classes = _error_classes()
     assert len(classes) > 200
     withheld = {

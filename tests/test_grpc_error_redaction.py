@@ -44,7 +44,7 @@ from docling_serve.settings import (
     DoclingServeSettings,
     docling_serve_settings,
 )
-from tests.test_public_error_text import (
+from tests.test_grpc_public_error_text import (
     SECRET,
     WITHHELD,
     _log_text,
