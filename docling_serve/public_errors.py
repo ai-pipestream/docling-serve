@@ -1,9 +1,11 @@
+import functools
+import gc
 import logging
 import traceback
 from collections import ChainMap, UserDict, UserList, deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain, islice
-from types import MappingProxyType
+from types import MappingProxyType, MemberDescriptorType
 from urllib.parse import quote
 
 from fastapi.exceptions import ValidationException
@@ -21,7 +23,7 @@ _GROUP_TOO_DEEP = "<group not shown: nested too deep>"
 # The interpreter prints groups to this depth.
 _MAX_GROUP_DEPTH = 10
 # Cap object-graph inspection so huge or self-generating wrappers fail closed quickly.
-_MAX_WALK_STEPS = 50_000
+_MAX_WALK_OBJECTS = 50_000
 _VALIDATION_ERRORS = (ValidationError, ValidationException)
 _LEAF_TYPES = frozenset({str, int, float, bool, bytes, type(None)})
 
@@ -31,9 +33,6 @@ _EXC_CONTEXT = vars(BaseException)["__context__"].__get__
 _EXC_TRACEBACK = vars(BaseException)["__traceback__"].__get__
 _EXC_SUPPRESS = vars(BaseException)["__suppress_context__"].__get__
 _GROUP_EXCEPTIONS = vars(BaseExceptionGroup)["exceptions"].__get__
-_OS_FILENAME = vars(OSError)["filename"].__get__
-_OS_FILENAME2 = vars(OSError)["filename2"].__get__
-_OS_STRERROR = vars(OSError)["strerror"].__get__
 
 
 def public_error_text(exc: BaseException) -> str:
@@ -96,14 +95,11 @@ def has_validation_error(exc: BaseException) -> bool:
     """
     seen: dict[int, object] = {}  # Keeps each object, so that no id is used again.
     pending: list[object] = [exc]
-    steps = 0
+    budget = _MAX_WALK_OBJECTS
     leaf_types = _LEAF_TYPES
     validation_errors = _VALIDATION_ERRORS
     try:
         while pending:
-            steps += 1
-            if steps > _MAX_WALK_STEPS:
-                return True
             current = pending.pop()
             if type(current) in leaf_types:
                 continue
@@ -112,41 +108,51 @@ def has_validation_error(exc: BaseException) -> bool:
             obj_id = id(current)
             if obj_id not in seen:
                 seen[obj_id] = current
-                # An iterator can be endless. One item over the limit is
-                # enough to reach it.
-                pending.extend(islice(_held_by(current), _MAX_WALK_STEPS + 1))
+                # Count what is collected, not what is checked: an iterator can
+                # be endless, and a container can make new containers.
+                before = len(pending)
+                pending.extend(islice(_held_by(current), budget + 1))
+                budget -= len(pending) - before
+                if budget < 0:
+                    return True
     except Exception:
         return True
     return False
 
 
+@functools.lru_cache(maxsize=256)
+def _stored_fields(cls: type) -> tuple[Callable[[object], object], ...]:
+    """Return readers for the C fields and ``__slots__`` of an exception class.
+
+    Examples are ``OSError.strerror``, ``SyntaxError.msg`` and
+    ``UnicodeError.reason``. They are in neither ``args`` nor ``__dict__``.
+    ``AttributeError.obj`` is left out: it is not printed, and it can be large.
+    """
+    return tuple(
+        field.__get__
+        for base in cls.__mro__
+        if base is not BaseException  # Its fields are read by name.
+        for field in vars(base).values()
+        if isinstance(field, MemberDescriptorType)
+        and not (base is AttributeError and field.__name__ == "obj")
+    )
+
+
 def _held_by_exception(value: BaseException) -> list[object]:
-    held: list[object] = []
-    args = _EXC_ARGS(value)
-    if args:
-        held.append(args)
-    cause = _EXC_CAUSE(value)
-    if cause is not None:
-        held.append(cause)
-    context = _EXC_CONTEXT(value)
-    if context is not None:
-        held.append(context)
-    attrs = vars(value)
-    if attrs:
-        held.append(attrs)
-    if isinstance(value, BaseExceptionGroup):
-        held.append(_GROUP_EXCEPTIONS(value))
-    if isinstance(value, OSError):
-        fn1 = _OS_FILENAME(value)
-        if fn1 is not None:
-            held.append(fn1)
-        fn2 = _OS_FILENAME2(value)
-        if fn2 is not None:
-            held.append(fn2)
-        strerror = _OS_STRERROR(value)
-        if strerror is not None:
-            held.append(strerror)
-    return held
+    held: list[object] = [
+        _EXC_ARGS(value) or None,
+        _EXC_CAUSE(value),
+        _EXC_CONTEXT(value),
+        vars(value) or None,
+        # Read as _notes and the interpreter do: a class can define it.
+        getattr(value, "__notes__", None),
+    ]
+    for read in _stored_fields(type(value)):
+        try:
+            held.append(read(value))
+        except AttributeError:
+            continue  # A slot without a value.
+    return [item for item in held if item is not None]
 
 
 def _held_by(value: object) -> Iterable[object]:
@@ -161,7 +167,7 @@ def _held_by(value: object) -> Iterable[object]:
     if isinstance(value, BaseException):
         return _held_by_exception(value)
     if isinstance(value, dict):
-        return [*dict.keys(value), *dict.values(value)]
+        return chain(dict.keys(value), dict.values(value))
     if isinstance(value, list):
         return list.__iter__(value)
     if isinstance(value, tuple):
@@ -173,7 +179,9 @@ def _held_by(value: object) -> Iterable[object]:
     if isinstance(value, deque):
         return chain(deque.__iter__(value), _own_items(value, deque))
     if isinstance(value, MappingProxyType):
-        return [*value.keys(), *value.values()]
+        # A proxy prints the mapping behind it, which can hide its items. Only
+        # the garbage collector gives access to that mapping.
+        return chain(gc.get_referents(value), value.keys(), value.values())
     if isinstance(value, UserDict | UserList):
         return [value.data]
     if isinstance(value, ChainMap):

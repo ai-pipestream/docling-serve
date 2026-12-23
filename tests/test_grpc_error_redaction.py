@@ -498,6 +498,33 @@ class _HidingDeque(deque):
         return iter(["safe"])
 
 
+class _HidingDict(dict):
+    def keys(self):
+        return {}.keys()
+
+    def values(self):
+        return {}.values()
+
+
+class _SlotError(Exception):
+    __slots__ = ("detail", "unset")
+
+    def __str__(self):
+        return str(self.detail)
+
+
+class _ClassNotesError(Exception):
+    __notes__ = (_validation_error(),)
+
+    def __str__(self):
+        return str(self.__notes__[0])
+
+
+def _assigned(error, name, value):
+    setattr(error, name, value)
+    return error
+
+
 class _FalseIterator:
     """An iterator that is false in a condition although it has items."""
 
@@ -555,9 +582,19 @@ def _holders():
     yield "mapping_proxy", RuntimeError(MappingProxyType({"a": error}))
     yield "http_detail", HTTPException(status_code=500, detail=error)  # type: ignore[arg-type]
     yield "os_error_filename", OSError(5, "failed", error)
-    os_error = OSError(5, "failed")
-    os_error.strerror = error  # type: ignore[assignment]
-    yield "os_error_strerror", os_error
+    yield (
+        "proxy_of_hiding_dict",
+        RuntimeError(MappingProxyType(_HidingDict({"a": error}))),
+    )
+    yield "slot", _assigned(_SlotError("failed"), "detail", error)
+    yield "class_notes", _ClassNotesError("failed")
+    yield "os_error_strerror", _assigned(OSError(5, "failed"), "strerror", error)
+    yield "os_error_errno", _assigned(OSError(5, "failed"), "errno", error)
+    yield "syntax_error_msg", _assigned(SyntaxError("failed"), "msg", error)
+    yield (
+        "unicode_error_reason",
+        _assigned(UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad"), "reason", error),
+    )
     yield "os_error_overridden_filename", _HidingOSError(5, "failed", error)
     yield "os_error_overridden_filename2", _HidingOSError(5, "failed", "a", None, error)
     yield "group_member", ExceptionGroup("batch", [RuntimeError(error)])
@@ -693,6 +730,46 @@ def test_endless_iterator_stops_and_withholds(base):
             raise _WalkDidNotStop("walk read past its limit")
 
     assert public_error_text(RuntimeError(_Endless([1]))) == WITHHELD
+
+
+def test_containers_that_make_containers_stop_at_the_limit():
+    """Each container adds few items, but the walk must not collect them all."""
+
+    class _WalkDidNotStop(BaseException):
+        pass
+
+    made = 0
+
+    class _Growing(deque):
+        def __iter__(self):
+            nonlocal made
+            for _ in range(1000):
+                made += 1
+                if made > 60_000:
+                    raise _WalkDidNotStop("walk collected past its limit")
+                yield _Growing()
+
+    assert public_error_text(RuntimeError(_Growing())) == WITHHELD
+
+
+def test_endless_keys_of_a_mapping_proxy_stop_at_the_limit():
+    class _WalkDidNotStop(BaseException):
+        pass
+
+    class _EndlessKeys(dict):
+        def keys(self):
+            yield from range(60_000)
+            raise _WalkDidNotStop("walk read past its limit")
+
+    error = RuntimeError(MappingProxyType(_EndlessKeys()))
+    assert public_error_text(error) == WITHHELD
+
+
+def test_object_of_an_attribute_error_is_not_searched():
+    """``AttributeError.obj`` is not printed, and it can be large."""
+    with pytest.raises(AttributeError) as caught:
+        list(range(60_000)).missing  # type: ignore[attr-defined]
+    assert public_error_text(caught.value) == str(caught.value)
 
 
 def test_plain_error_of_a_json_record_is_checked_once(monkeypatch):
