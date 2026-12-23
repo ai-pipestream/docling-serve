@@ -11,6 +11,7 @@ _log = logging.getLogger(__name__)
 _WITHHELD = "<text withheld: linked to a validation error>"
 _NOTES_WITHHELD = "<notes withheld: linked to a validation error>"
 _STR_FAILED = "<exception str() failed>"
+_NOTES_FAILED = "<exception notes failed>"
 
 
 def public_error_text(exc: BaseException) -> str:
@@ -111,7 +112,10 @@ def _validation_text(exc: ValidationError) -> str:
 
 def _notes(exc: BaseException) -> list[str]:
     """Return the notes of ``exc`` as the interpreter prints them."""
-    notes = getattr(exc, "__notes__", None)
+    try:
+        notes = getattr(exc, "__notes__", None)
+    except Exception:
+        return [_NOTES_FAILED]
     if notes is None:
         return []
     if isinstance(notes, str | bytes) or not isinstance(notes, Sequence):

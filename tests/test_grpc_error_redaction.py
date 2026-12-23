@@ -474,6 +474,12 @@ class _BadStr(Exception):
         raise ValueError("no text")
 
 
+class _BadNotes(Exception):
+    @property
+    def __notes__(self):
+        raise ValueError("no notes")
+
+
 def _bad_errors():
     """Chains and notes that the formatting code must not fail on."""
     plain = _BadStr()
@@ -481,6 +487,7 @@ def _bad_errors():
     linked = _BadStr()
     linked.__cause__ = _validation_error()
     yield "str_linked", linked
+    yield "notes_raise", _BadNotes("queue is down")
     for name, notes in [("note_type", [_BadStr(), 5]), ("notes_type", 5)]:
         noted = RuntimeError("queue is down")
         noted.__notes__ = notes  # type: ignore[assignment]
