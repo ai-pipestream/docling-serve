@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections import ChainMap, UserDict, UserList
+from types import MappingProxyType
 
 import grpc
 import pytest
@@ -441,6 +443,21 @@ class _OwnArgs(Exception):
         raise ValueError("no args")
 
 
+class _HidingList(list):
+    def __iter__(self):
+        return iter(["safe"])
+
+
+class _HidingTuple(tuple):
+    def __iter__(self):
+        return iter(["safe"])
+
+
+class _RaisingList(list):
+    def __iter__(self):
+        raise RuntimeError("no items")
+
+
 def _holders():
     """Errors that print a validation error they are not linked to."""
     error = _validation_error()
@@ -455,6 +472,14 @@ def _holders():
     yield "cyclic_list", RuntimeError(cyclic)
     yield "wrapped_argument", RuntimeError(ValueError(error))
     yield "overridden_args", _OwnArgs(error)
+    yield "list_hiding_its_items", RuntimeError(_HidingList([error]))
+    yield "tuple_hiding_its_items", RuntimeError(_HidingTuple([error]))
+    yield "user_list", RuntimeError(UserList([error]))
+    yield "user_dict", RuntimeError(UserDict(a=error))
+    yield "chain_map", RuntimeError(ChainMap({}, {"a": error}))
+    yield "mapping_proxy", RuntimeError(MappingProxyType({"a": error}))
+    yield "http_detail", HTTPException(status_code=500, detail=error)  # type: ignore[arg-type]
+    yield "os_error_filename", OSError(5, "failed", error)
     yield "group_member", ExceptionGroup("batch", [RuntimeError(error)])
 
 
@@ -472,6 +497,67 @@ def test_validation_error_in_an_argument_is_withheld(error, caplog):
     )
     for formatter in (JSONLogFormatter(), ColoredLogFormatter("%(message)s")):
         assert SECRET not in formatter.format(record)
+
+
+def _noted(note):
+    error = RuntimeError("queue is down")
+    error.__notes__ = note
+    return error
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        pytest.param([_validation_error()], id="item"),
+        pytest.param(_validation_error(), id="not_a_list"),
+        pytest.param([{"a": _validation_error()}], id="in_a_dict"),
+    ],
+)
+def test_validation_error_in_a_note_is_withheld(note):
+    text = public_traceback(_noted(note))
+    assert SECRET not in text
+    assert f"RuntimeError: {WITHHELD}\n<notes withheld" in text
+
+
+class _Unreadable:
+    """Raises when it is asked for its class, as a lazy proxy without a target does."""
+
+    @property
+    def __class__(self):
+        raise RuntimeError("no target")
+
+
+class _BadMapping(UserDict):
+    def keys(self):
+        raise RuntimeError("no keys")
+
+
+class _BadCause(RuntimeError):
+    @property
+    def __cause__(self):
+        raise RuntimeError("no cause")
+
+
+def test_argument_that_cannot_be_read_is_withheld(caplog):
+    for argument in (_Unreadable(), MappingProxyType(_BadMapping(a=1))):
+        error = RuntimeError("queue is down", argument)
+        assert public_error_text(error) == WITHHELD
+        assert f"RuntimeError: {WITHHELD}" in public_traceback(error)
+        log_public_error(logging.getLogger("test"), "failed", error)
+    assert _log_text(caplog).count("failed\nTraceback") == 2
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(RuntimeError(_RaisingList(["queue is down"])), id="list"),
+        pytest.param(_BadCause("queue is down"), id="cause"),
+    ],
+)
+def test_override_that_raises_does_not_hide_the_text(error):
+    """The interpreter prints these too: it does not call the override."""
+    assert "queue is down" in public_error_text(error)
+    assert "queue is down" in public_traceback(error)
 
 
 def test_argument_without_a_validation_error_is_printed():

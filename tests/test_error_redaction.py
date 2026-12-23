@@ -258,6 +258,22 @@ def test_rest_unhandled_error_after_response_start_hides_input(caplog):
     assert "Unhandled error in GET /v1/result/t" in _logged(caplog.records)
 
 
+def test_rest_unhandled_error_log_escapes_the_path(caplog):
+    """The server decodes the path, so a client can put a line break in it."""
+
+    async def failing_app(scope, receive, send):
+        raise _validation_error()
+
+    async def send(message):
+        return None
+
+    scope = {"type": "http", "method": "GET", "path": "/v1/result/t\nERROR: forged"}
+    asyncio.run(PublicErrorMiddleware(failing_app)(scope, None, send))
+    text = _logged(caplog.records)
+    assert "Unhandled error in GET /v1/result/t%0AERROR%3A%20forged" in text
+    assert "\nERROR: forged" not in text
+
+
 @pytest.mark.parametrize("started", [False, True], ids=["before", "after_start"])
 def test_rest_unhandled_error_is_answered_when_the_log_fails(
     started, monkeypatch, caplog
