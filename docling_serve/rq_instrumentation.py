@@ -17,7 +17,13 @@ from opentelemetry.sdk.resources import (
     OTELResourceDetector,
     Resource,
 )
-from opentelemetry.trace import SpanKind, Status, StatusCode
+from opentelemetry.trace import Span, SpanKind, Status, StatusCode
+
+from docling_serve.public_errors import (
+    has_validation_error,
+    public_error_text,
+    public_traceback,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +34,27 @@ _tracer = trace.get_tracer(__name__)
 def get_rq_tracer() -> trace.Tracer:
     """Get the RQ tracer instance."""
     return _tracer
+
+
+def record_public_exception(span: Span, exc: BaseException) -> None:
+    """Record ``exc`` on ``span`` without the input a validation error rejected.
+
+    Start the span with ``record_exception=False`` and
+    ``set_status_on_exception=False``. If not, the span records the raw error
+    again when it ends.
+    """
+    text = public_error_text(exc)
+    if has_validation_error(exc):
+        span.record_exception(
+            exc,
+            attributes={
+                "exception.message": text,
+                "exception.stacktrace": public_traceback(exc),
+            },
+        )
+    else:
+        span.record_exception(exc)
+    span.set_status(Status(StatusCode.ERROR, text))
 
 
 def inject_trace_context(job_kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -112,6 +139,8 @@ def instrument_rq_job(func: Callable) -> Callable:
             span_name,
             context=parent_context,
             kind=SpanKind.CONSUMER,
+            record_exception=False,
+            set_status_on_exception=False,
         ) as span:
             try:
                 # Add job metadata as span attributes
@@ -131,8 +160,7 @@ def instrument_rq_job(func: Callable) -> Callable:
 
             except Exception as e:
                 # Record exception and mark span as failed
-                span.record_exception(e)
-                span.set_status(Status(StatusCode.ERROR, str(e)))
+                record_public_exception(span, e)
                 raise
 
     return wrapper

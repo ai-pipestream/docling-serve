@@ -140,7 +140,10 @@ from docling_serve.policy import (
     validate_extract_request,
     validate_target_kind,
 )
-from docling_serve.public_errors import build_public_http_detail
+from docling_serve.public_errors import (
+    PublicErrorMiddleware,
+    build_public_http_detail,
+)
 from docling_serve.response_preparation import prepare_response
 from docling_serve.settings import AsyncEngine, docling_serve_settings
 from docling_serve.storage import get_scratch
@@ -450,6 +453,7 @@ def create_app():  # noqa: C901
         LogContextMiddleware,
         header_prefix=docling_serve_settings.log_header_prefix,
     )
+    app.add_middleware(PublicErrorMiddleware)
 
     origins = docling_serve_settings.cors_origins
     methods = docling_serve_settings.cors_methods

@@ -15,6 +15,12 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from docling_serve.public_errors import (
+    has_validation_error,
+    hide_copied_input,
+    public_traceback,
+)
+
 # Context variable to store request-scoped log data
 _log_context: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
     "log_context", default={}
@@ -33,7 +39,31 @@ EXCLUDED_LOG_HEADERS: frozenset[str] = frozenset(
 )
 
 
-class ColoredLogFormatter(logging.Formatter):
+class PublicExceptionFormatter(logging.Formatter):
+    """Formatter that does not print the input a validation error rejected.
+
+    A record with ``exc_info`` comes from ``logger.exception`` in this service
+    or in a library, such as the server's log of an unhandled error.
+    """
+
+    def formatException(self, ei) -> str:
+        exc = ei[1]
+        if exc is None or not has_validation_error(exc):
+            return super().formatException(ei)
+        return public_traceback(exc)
+
+    def public_message(self, record: logging.LogRecord) -> str:
+        """Return the message without what it copies from the logged error."""
+        message = record.getMessage()
+        exc = record.exc_info[1] if record.exc_info else None
+        return message if exc is None else hide_copied_input(message, exc)
+
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        record.message = self.public_message(record)
+        return super().formatMessage(record)
+
+
+class ColoredLogFormatter(PublicExceptionFormatter):
     """Colored formatter for text log output."""
 
     COLOR_CODES = {
@@ -66,7 +96,7 @@ def clear_log_context() -> None:
     _log_context.set({})
 
 
-class JSONLogFormatter(logging.Formatter):
+class JSONLogFormatter(PublicExceptionFormatter):
     """
     JSON log formatter that includes context data from request headers.
 
@@ -81,12 +111,15 @@ class JSONLogFormatter(logging.Formatter):
             "timestamp": self.formatTime(record, self.datefmt),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": self.public_message(record),
         }
 
-        # Add exception info if present
+        # Add exception info if present. A record from log_public_error has
+        # only the formatted text.
         if record.exc_info:
             log_entry["exception"] = self.formatException(record.exc_info)
+        elif record.exc_text:
+            log_entry["exception"] = record.exc_text
 
         # Add stack info if present
         if record.stack_info:

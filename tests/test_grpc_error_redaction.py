@@ -7,6 +7,7 @@ callback and VLM API configs can hold passwords, tokens and headers.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 
 import grpc
@@ -31,9 +32,18 @@ from docling_serve.grpc.gen.ai.docling.serve.v1 import (
 from docling_serve.grpc.mapping import _to_vlm_model_spec, to_convert_options
 from docling_serve.grpc.server import DoclingServeGrpcService, PublicErrorInterceptor
 from docling_serve.grpc.streaming import DoclingStreamingGrpcService
+from docling_serve.logging_config import ColoredLogFormatter, JSONLogFormatter
 from docling_serve.policy import build_service_policy, validate_extract_request
-from docling_serve.public_errors import build_public_http_detail, public_traceback
-from docling_serve.settings import AsyncEngine, DoclingServeSettings
+from docling_serve.public_errors import (
+    build_public_http_detail,
+    public_error_text,
+    public_traceback,
+)
+from docling_serve.settings import (
+    AsyncEngine,
+    DoclingServeSettings,
+    docling_serve_settings,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -348,3 +358,127 @@ def test_unknown_engine_type_is_rejected(config):
     message.engine_options.engine_type = 0
     mapped = getattr(to_convert_options(options), config)
     assert mapped.engine_options.engine_type == VlmEngineType.TRANSFORMERS
+
+
+def _wrapped(text: str) -> RuntimeError:
+    """An error that was raised while the validation error was handled."""
+    try:
+        try:
+            raise _validation_error()
+        except ValidationError as exc:
+            raise RuntimeError(text.format(exc=exc, errors=exc.errors())) from None
+    except RuntimeError as wrapper:
+        return wrapper
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "bad request: {exc}",
+        "bad request: {errors}",
+        "bad request: hunter2-SECRET",
+    ],
+    ids=["text", "error_list", "input"],
+)
+def test_copied_validation_text_is_hidden(text):
+    """Text that copies a validation error in the chain must not show the input."""
+    wrapper = _wrapped(text)
+    wrapper.add_note(f"note: {wrapper.__context__}")
+    log = public_traceback(wrapper)
+    detail = build_public_http_detail(
+        exc=wrapper, debug_enabled=True, fallback_message="x"
+    )
+    assert SECRET not in log
+    assert SECRET not in detail
+    assert "RuntimeError: bad request: " in log
+    assert detail.startswith("bad request: ")
+    assert "note: " in log
+    # The cause was hidden with ``from None``, so only the copy can name it.
+    assert log.count("Traceback") == 1
+
+
+def test_copied_validation_text_keeps_field_and_reason():
+    wrapper = _wrapped("bad request: {exc}")
+    detail = build_public_http_detail(
+        exc=wrapper, debug_enabled=True, fallback_message="x"
+    )
+    assert "1 validation error for _Model" in detail
+    assert "count" in detail
+    assert "[type=int_parsing]" in detail
+
+
+def test_copied_validation_lines_are_hidden():
+    """A copy that changes the line layout still has the lines with the input."""
+    error = _validation_error()
+    flat = " | ".join(line.strip() for line in str(error).splitlines())
+    text = public_traceback(ExceptionGroup("batch", [RuntimeError(flat), error]))
+    assert SECRET not in text
+    assert "RuntimeError: 1 validation error for _Model | count | " in text
+
+
+class _Source(BaseModel):
+    url: str
+    headers: dict[str, str]
+    retries: int
+
+
+def test_copied_nested_and_shortened_input_is_hidden():
+    """Pydantic shortens a long input, and a missing field shows its siblings."""
+    long_url = f"https://user:{SECRET}@example.com/{'a' * 200}"
+    with pytest.raises(ValidationError) as info:
+        _Source.model_validate(
+            {"url": [long_url], "headers": {"Authorization": f"Bearer {SECRET}"}}
+        )
+    error = info.value
+    assert long_url not in str(error)
+    flat = " | ".join(line.strip() for line in str(error).splitlines())
+    wrapper = ExceptionGroup(
+        "batch", [RuntimeError(flat), RuntimeError(str(error.errors())), error]
+    )
+    text = public_traceback(wrapper)
+    assert SECRET not in text
+    assert "RuntimeError: 2 validation errors for _Source | url | " in text
+    assert "Field required [type=missing]" in text
+
+
+def test_text_without_a_validation_error_is_unchanged():
+    error = RuntimeError(f"no validation error here: {SECRET}")
+    assert public_error_text(error) == str(error)
+
+
+class _CopyingOrchestrator(_FakeOrchestrator):
+    async def enqueue(self, **kwargs):
+        try:
+            raise _validation_error()
+        except ValidationError as exc:
+            raise RuntimeError(f"enqueue failed: {exc}") from exc
+
+
+def test_unhandled_copy_is_hidden_from_debug_detail_and_log(caplog, monkeypatch):
+    monkeypatch.setattr(docling_serve_settings, "debug_error_details", True)
+    error = _rejection(
+        "ConvertSource", _requests()["ConvertSource"], _CopyingOrchestrator()
+    )
+    assert error.code() == grpc.StatusCode.INTERNAL
+    assert SECRET not in (error.details() or "")
+    assert "enqueue failed: 1 validation error for _Model" in error.details()
+    assert SECRET not in _log_text(caplog)
+    assert "RuntimeError: enqueue failed: " in _log_text(caplog)
+
+
+def test_unhandled_error_log_has_the_exception_field(caplog):
+    """The JSON log keeps a separate ``exception`` field; the text log prints once."""
+    _rejection("ConvertSource", _requests()["ConvertSource"], _FailingOrchestrator())
+    (record,) = [r for r in caplog.records if r.name == "docling_serve.grpc.server"]
+    entry = json.loads(JSONLogFormatter().format(record))
+    assert SECRET not in json.dumps(entry)
+    assert entry["message"] == (
+        "Unhandled error in /ai.docling.serve.v1.DoclingServeService/ConvertSource"
+    )
+    assert "RuntimeError: enqueue failed" in entry["exception"]
+    assert "count" in entry["exception"]
+    assert "in enqueue" in entry["exception"]
+    for formatter in (logging.Formatter(), ColoredLogFormatter("%(message)s")):
+        text = formatter.format(record)
+        assert SECRET not in text
+        assert text.count("RuntimeError: enqueue failed") == 1
