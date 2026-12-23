@@ -13,6 +13,7 @@ import logging
 import grpc
 import pytest
 from fastapi import HTTPException
+from fastapi.exceptions import ResponseValidationError
 from pydantic import BaseModel, ValidationError
 
 from docling.models.inference_engines.vlm.base import VlmEngineType
@@ -432,6 +433,73 @@ def test_text_linked_to_a_validation_error_is_withheld(link, text):
     assert "bad request" not in log.replace('"bad request', "")
 
 
+class _OwnArgs(Exception):
+    """An error whose ``args`` hides what its text still prints."""
+
+    @property
+    def args(self):
+        raise ValueError("no args")
+
+
+def _holders():
+    """Errors that print a validation error they are not linked to."""
+    error = _validation_error()
+    cyclic: list = [error]
+    cyclic.insert(0, cyclic)
+    yield "argument", RuntimeError(error)
+    yield "second_argument", RuntimeError("enqueue failed", error)
+    yield "list", RuntimeError([error])
+    yield "tuple_in_dict", RuntimeError({"errors": ("a", error)})
+    yield "dict_key", RuntimeError({error: 1})
+    yield "set", RuntimeError({error})
+    yield "cyclic_list", RuntimeError(cyclic)
+    yield "wrapped_argument", RuntimeError(ValueError(error))
+    yield "overridden_args", _OwnArgs(error)
+    yield "group_member", ExceptionGroup("batch", [RuntimeError(error)])
+
+
+@pytest.mark.parametrize(
+    "error", [pytest.param(error, id=name) for name, error in _holders()]
+)
+def test_validation_error_in_an_argument_is_withheld(error, caplog):
+    """``RuntimeError(validation_error)`` prints it, with no cause or context."""
+    if not isinstance(error, ExceptionGroup):
+        assert SECRET in str(error)
+    assert public_error_text(error) == WITHHELD
+    assert SECRET not in public_traceback(error)
+    record = logging.LogRecord(
+        "test", logging.ERROR, __file__, 1, "failed", (), (type(error), error, None)
+    )
+    for formatter in (JSONLogFormatter(), ColoredLogFormatter("%(message)s")):
+        assert SECRET not in formatter.format(record)
+
+
+def test_argument_without_a_validation_error_is_printed():
+    error = RuntimeError("queue is down", {"queue": ["convert"]}, ValueError("full"))
+    assert public_error_text(error) == str(error)
+
+
+def test_response_validation_error_of_fastapi_is_withheld():
+    """It is not a Pydantic error, and its text quotes the rejected response."""
+    error = ResponseValidationError(
+        [{"type": "int_parsing", "loc": ("response",), "msg": "m", "input": SECRET}]
+    )
+    assert SECRET in str(error)
+    assert public_error_text(error) == WITHHELD
+    assert SECRET not in public_traceback(error)
+
+
+@pytest.mark.parametrize("levels", [10, 11, 3000])
+def test_nested_groups_are_cut_as_the_interpreter_cuts_them(levels):
+    error: Exception = _validation_error()
+    for _ in range(levels):
+        error = ExceptionGroup("batch", [error])
+    text = public_traceback(error)
+    assert SECRET not in text
+    assert text.count("ExceptionGroup") == min(levels, 11)
+    assert ("<group not shown: nested too deep>" in text) == (levels > 10)
+
+
 def test_escaped_input_in_a_copy_is_withheld():
     """An input with a backslash has another form in ``errors()`` text."""
     with pytest.raises(ValidationError) as info:
@@ -474,6 +542,11 @@ class _BadStr(Exception):
         raise ValueError("no text")
 
 
+class _BadNoteList(list):
+    def __iter__(self):
+        raise ValueError("no notes")
+
+
 class _BadNotes(Exception):
     @property
     def __notes__(self):
@@ -488,7 +561,11 @@ def _bad_errors():
     linked.__cause__ = _validation_error()
     yield "str_linked", linked
     yield "notes_raise", _BadNotes("queue is down")
-    for name, notes in [("note_type", [_BadStr(), 5]), ("notes_type", 5)]:
+    for name, notes in [
+        ("note_type", [_BadStr(), 5]),
+        ("notes_type", 5),
+        ("notes_iteration", _BadNoteList(["a"])),
+    ]:
         noted = RuntimeError("queue is down")
         noted.__notes__ = notes  # type: ignore[assignment]
         yield name, noted

@@ -1,7 +1,9 @@
 import logging
 import traceback
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 
+from fastapi.exceptions import ValidationException
 from pydantic import ValidationError
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -12,6 +14,10 @@ _WITHHELD = "<text withheld: linked to a validation error>"
 _NOTES_WITHHELD = "<notes withheld: linked to a validation error>"
 _STR_FAILED = "<exception str() failed>"
 _NOTES_FAILED = "<exception notes failed>"
+_GROUP_TOO_DEEP = "<group not shown: nested too deep>"
+# The interpreter prints groups to this depth.
+_MAX_GROUP_DEPTH = 10
+_CONTAINERS = dict | list | tuple | set | frozenset | deque
 
 
 def public_error_text(exc: BaseException) -> str:
@@ -22,8 +28,9 @@ def public_error_text(exc: BaseException) -> str:
     parts the REST validation handler returns.
 
     Another error can copy that text or the input, in a form that no search
-    finds. If a validation error is a cause, a context or a group member of
-    ``exc``, the text of ``exc`` is withheld. This function does not raise.
+    finds. If a validation error is a cause, a context, a group member or an
+    argument of ``exc``, the text of ``exc`` is withheld. This function does not
+    raise.
     """
     if isinstance(exc, ValidationError):
         return _validation_text(exc)
@@ -43,23 +50,36 @@ def public_traceback(exc: BaseException) -> str:
 
 
 def has_validation_error(exc: BaseException) -> bool:
-    """Tell whether ``exc`` is or holds a validation error.
+    """Tell whether ``exc`` is or holds a validation error of Pydantic or FastAPI.
 
     A context is included when ``raise ... from None`` hides it: the text of
-    the new error can still quote it.
+    the new error can still quote it. The arguments are included, also inside
+    built-in containers: the text of an error is the text of its arguments.
     """
     seen: set[int] = set()
-    pending: list[BaseException | None] = [exc]
+    pending: list[object] = [exc]
     while pending:
         current = pending.pop()
-        if current is None or id(current) in seen:
-            continue
-        if isinstance(current, ValidationError):
+        if isinstance(current, ValidationError | ValidationException):
             return True
+        if not isinstance(current, BaseException | _CONTAINERS):
+            continue
+        if id(current) in seen:
+            continue
         seen.add(id(current))
-        pending += [current.__cause__, current.__context__]
-        if isinstance(current, BaseExceptionGroup):
-            pending += current.exceptions
+        if isinstance(current, BaseException):
+            # Read as the interpreter does, past any override in a subclass.
+            fields = vars(BaseException)
+            pending += fields["args"].__get__(current)
+            pending.append(fields["__cause__"].__get__(current))
+            pending.append(fields["__context__"].__get__(current))
+            if isinstance(current, BaseExceptionGroup):
+                pending += current.exceptions
+        elif isinstance(current, dict):
+            pending += dict.keys(current)
+            pending += dict.values(current)
+        else:
+            pending += current
     return False
 
 
@@ -114,16 +134,18 @@ def _notes(exc: BaseException) -> list[str]:
     """Return the notes of ``exc`` as the interpreter prints them."""
     try:
         notes = getattr(exc, "__notes__", None)
+        if notes is None:
+            return []
+        if isinstance(notes, str | bytes) or not isinstance(notes, Sequence):
+            return [_text(repr, notes)]
+        return [note if isinstance(note, str) else _text(str, note) for note in notes]
     except Exception:
         return [_NOTES_FAILED]
-    if notes is None:
-        return []
-    if isinstance(notes, str | bytes) or not isinstance(notes, Sequence):
-        return [_text(repr, notes)]
-    return [note if isinstance(note, str) else _text(str, note) for note in notes]
 
 
-def _format_chain(exc: BaseException, seen: set[int], withhold: bool) -> str:
+def _format_chain(
+    exc: BaseException, seen: set[int], withhold: bool, depth: int = 0
+) -> str:
     chain: list[str] = []
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
@@ -143,9 +165,12 @@ def _format_chain(exc: BaseException, seen: set[int], withhold: bool) -> str:
         ]
         if isinstance(current, BaseExceptionGroup):
             for index, member in enumerate(current.exceptions, start=1):
-                lines.append(
-                    f"Group member {index}:\n{_format_chain(member, seen, withhold)}"
+                text = (
+                    _format_chain(member, seen, withhold, depth + 1)
+                    if depth < _MAX_GROUP_DEPTH
+                    else _GROUP_TOO_DEEP
                 )
+                lines.append(f"Group member {index}:\n{text}")
         chain.append("\n".join(lines))
         if current.__cause__ is not None:
             current = current.__cause__
