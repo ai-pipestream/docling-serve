@@ -6,6 +6,7 @@ propagating HTTP headers into log records.
 """
 
 import contextvars
+import copy
 import json
 import logging
 import time
@@ -17,7 +18,6 @@ from starlette.responses import Response
 
 from docling_serve.public_errors import (
     has_validation_error,
-    hide_copied_input,
     public_traceback,
 )
 
@@ -39,6 +39,9 @@ EXCLUDED_LOG_HEADERS: frozenset[str] = frozenset(
 )
 
 
+MESSAGE_WITHHELD = "<message withheld: linked to a validation error>"
+
+
 class PublicExceptionFormatter(logging.Formatter):
     """Formatter that does not print the input a validation error rejected.
 
@@ -52,15 +55,27 @@ class PublicExceptionFormatter(logging.Formatter):
             return super().formatException(ei)
         return public_traceback(exc)
 
-    def public_message(self, record: logging.LogRecord) -> str:
-        """Return the message without what it copies from the logged error."""
-        message = record.getMessage()
-        exc = record.exc_info[1] if record.exc_info else None
-        return message if exc is None else hide_copied_input(message, exc)
+    def public_record(self, record: logging.LogRecord) -> logging.LogRecord:
+        """Return a record that is safe to format.
 
-    def formatMessage(self, record: logging.LogRecord) -> str:
-        record.message = self.public_message(record)
-        return super().formatMessage(record)
+        If ``exc_info`` holds a validation error, the message can quote it. A
+        message with arguments is replaced by its template, which is the text in
+        the logging call. A message without arguments can be an f-string, so it
+        is withheld. The traceback is formatted again: another handler can have
+        stored the raw text on the record.
+        """
+        exc = record.exc_info[1] if record.exc_info else None
+        if exc is None or not has_validation_error(exc):
+            return record
+        public = copy.copy(record)
+        if not (isinstance(record.msg, str) and record.args):
+            public.msg = MESSAGE_WITHHELD
+        public.args = ()
+        public.exc_text = None
+        return public
+
+    def format(self, record: logging.LogRecord) -> str:
+        return super().format(self.public_record(record))
 
 
 class ColoredLogFormatter(PublicExceptionFormatter):
@@ -106,12 +121,13 @@ class JSONLogFormatter(PublicExceptionFormatter):
 
     def format(self, record: logging.LogRecord) -> str:
         """Format the log record as JSON."""
+        record = self.public_record(record)
         # Build base log entry
         log_entry: dict[str, Any] = {
             "timestamp": self.formatTime(record, self.datefmt),
             "level": record.levelname,
             "logger": record.name,
-            "message": self.public_message(record),
+            "message": record.getMessage(),
         }
 
         # Add exception info if present. A record from log_public_error has

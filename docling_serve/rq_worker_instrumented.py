@@ -6,6 +6,7 @@ from pathlib import Path
 
 from opentelemetry import metrics, trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
+from rq.exceptions import DeserializationError
 
 from docling_jobkit.convert.manager import (
     DoclingConverterManagerConfig,
@@ -148,11 +149,25 @@ class InstrumentedRQWorker(CustomRQWorker):
         formatter prints them: they hold the task with its sources, targets
         and callbacks.
         """
-        log_public_error(
-            self.log,
-            f"Worker {self.name}: job {job.id}: exception raised while executing",
-            exc_info[1],
-        )
+        try:
+            func_name = job.func_name
+        except DeserializationError:
+            func_name = "<DeserializationError>"
+        try:
+            log_public_error(
+                self.log,
+                f"Worker {self.name}: job {job.id}: exception raised while "
+                f"executing ({func_name})",
+                exc_info[1],
+                extra={"queue": job.origin, "job_id": job.id},
+            )
+        except Exception:
+            # RQ marks the job as failed after this method returns.
+            self.log.error(
+                "Worker %s: job %s: the exception could not be logged",
+                self.name,
+                job.id,
+            )
         for handler in self._exc_handlers:
             # As in RQ: a handler stops the next ones with a false value, not None.
             fallthrough = handler(job, *exc_info)

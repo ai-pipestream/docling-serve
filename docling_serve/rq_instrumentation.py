@@ -2,6 +2,7 @@
 
 import functools
 import logging
+import traceback
 from collections.abc import Callable
 from typing import Any
 
@@ -39,21 +40,28 @@ def get_rq_tracer() -> trace.Tracer:
 def record_public_exception(span: Span, exc: BaseException) -> None:
     """Record ``exc`` on ``span`` without the input a validation error rejected.
 
+    This function does not raise if ``str(exc)`` raises.
+
     Start the span with ``record_exception=False`` and
     ``set_status_on_exception=False``. If not, the span records the raw error
     again when it ends.
     """
     text = public_error_text(exc)
     if has_validation_error(exc):
-        span.record_exception(
-            exc,
-            attributes={
-                "exception.message": text,
-                "exception.stacktrace": public_traceback(exc),
-            },
-        )
+        stacktrace = public_traceback(exc)
     else:
-        span.record_exception(exc)
+        stacktrace = "".join(traceback.format_exception(exc))
+    module, name = type(exc).__module__, type(exc).__qualname__
+    # The same event as ``span.record_exception``, which calls ``str(exc)``.
+    span.add_event(
+        "exception",
+        {
+            "exception.type": name if module == "builtins" else f"{module}.{name}",
+            "exception.message": text,
+            "exception.stacktrace": stacktrace,
+            "exception.escaped": "False",
+        },
+    )
     span.set_status(Status(StatusCode.ERROR, text))
 
 

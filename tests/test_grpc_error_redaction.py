@@ -36,6 +36,7 @@ from docling_serve.logging_config import ColoredLogFormatter, JSONLogFormatter
 from docling_serve.policy import build_service_policy, validate_extract_request
 from docling_serve.public_errors import (
     build_public_http_detail,
+    log_public_error,
     public_error_text,
     public_traceback,
 )
@@ -48,6 +49,7 @@ from docling_serve.settings import (
 pytestmark = pytest.mark.unit
 
 SECRET = "hunter2-SECRET"
+WITHHELD = "<text withheld: linked to a validation error>"
 BAD_URL = f"http://user:{SECRET}@bad host/x"
 GOOD_SOURCE = pb.Source(http=pb.HttpSource(url="https://example.com/a.pdf"))
 DRIVE_CREDENTIALS = pb.GoogleDriveCredentials(
@@ -236,8 +238,10 @@ def test_unhandled_validation_error_is_logged_without_input(caplog):
     assert error.code() == grpc.StatusCode.INTERNAL
     text = _log_text(caplog)
     assert SECRET not in text
-    # Still enough to debug: both errors, the field and the raising frame.
-    assert "RuntimeError: enqueue failed" in text
+    # Still enough to debug: both errors, the field and the raising frame. The
+    # text of the wrapping error is withheld; its source line has the literal.
+    assert f"RuntimeError: {WITHHELD}" in text
+    assert 'raise RuntimeError("enqueue failed") from exc' in text
     assert "count" in text
     assert "in enqueue" in text
 
@@ -255,18 +259,35 @@ def test_unhandled_stream_error_is_logged_without_input(caplog):
     error = asyncio.run(_call(send, _FailingOrchestrator()))
     assert error.code() == grpc.StatusCode.INTERNAL
     assert SECRET not in _log_text(caplog)
-    assert "RuntimeError: enqueue failed" in _log_text(caplog)
+    assert f"RuntimeError: {WITHHELD}" in _log_text(caplog)
+    assert 'raise RuntimeError("enqueue failed") from exc' in _log_text(caplog)
 
 
-def test_traceback_keeps_notes_and_grouped_errors_without_input():
+def test_traceback_keeps_grouped_errors_without_input():
+    """Text and notes can copy the input, so only the validation error has text."""
     error = _validation_error()
-    error.add_note("while reading page 3")
-    text = public_traceback(ExceptionGroup("batch failed", [error, KeyError("k")]))
+    error.add_note(f"while reading {SECRET}")
+    try:
+        raise KeyError(SECRET)
+    except KeyError as member:
+        group = ExceptionGroup(f"batch failed for {SECRET}", [error, member])
+    text = public_traceback(group)
     assert SECRET not in text
-    assert "batch failed" in text
-    assert "count" in text
-    assert "while reading page 3" in text
-    assert "KeyError: 'k'" in text
+    assert f"ExceptionGroup: {WITHHELD}" in text
+    assert "Group member 1:" in text
+    assert "1 validation error for _Model\ncount\n" in text
+    assert "<notes withheld: linked to a validation error>" in text
+    assert "Group member 2:\nTraceback (most recent call last):\n  File" in text
+    assert f"KeyError: {WITHHELD}" in text
+
+
+def test_traceback_without_a_validation_error_is_unchanged():
+    error = KeyError("k")
+    error.add_note("while reading page 3")
+    text = public_traceback(ExceptionGroup("batch failed", [error]))
+    assert "ExceptionGroup: batch failed (1 sub-exception)" in text
+    assert "KeyError: 'k'\nwhile reading page 3" in text
+    assert public_error_text(RuntimeError(f"queue {SECRET}")) == f"queue {SECRET}"
 
 
 @pytest.mark.parametrize(
@@ -360,90 +381,143 @@ def test_unknown_engine_type_is_rejected(config):
     assert mapped.engine_options.engine_type == VlmEngineType.TRANSFORMERS
 
 
-def _wrapped(text: str) -> RuntimeError:
-    """An error that was raised while the validation error was handled."""
+def _linked(link: str, text: str) -> BaseException:
+    """An error with ``text`` that has a validation error as ``link``."""
+    error = _validation_error()
     try:
         try:
-            raise _validation_error()
+            raise error
         except ValidationError as exc:
-            raise RuntimeError(text.format(exc=exc, errors=exc.errors())) from None
-    except RuntimeError as wrapper:
+            message = text.format(exc=exc, errors=exc.errors(), json=exc.json())
+            if link == "cause":
+                raise RuntimeError(message) from exc
+            if link == "context":
+                raise RuntimeError(message)
+            if link == "hidden_context":
+                raise RuntimeError(message) from None
+            raise ExceptionGroup(message, [KeyError(message), exc]) from None
+    except Exception as wrapper:
+        wrapper.add_note(message)
         return wrapper
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "bad request: {exc}",
-        "bad request: {errors}",
-        "bad request: hunter2-SECRET",
-    ],
-    ids=["text", "error_list", "input"],
-)
-def test_copied_validation_text_is_hidden(text):
-    """Text that copies a validation error in the chain must not show the input."""
-    wrapper = _wrapped(text)
-    wrapper.add_note(f"note: {wrapper.__context__}")
+# A search for the copy cannot find every form: escaped, shortened, as bytes.
+COPIES = [
+    "bad request: {exc}",
+    "bad request: {errors}",
+    "bad request: {json}",
+    "bad request: {json!r}",
+    "bad request: " + SECRET[:-3],
+    "bad request: hunter2-SECRET",
+    "bad request: " + repr(SECRET.encode()),
+    "bad request: " + SECRET.encode().hex(),
+]
+
+
+@pytest.mark.parametrize("link", ["cause", "context", "hidden_context", "group"])
+@pytest.mark.parametrize("text", COPIES)
+def test_text_linked_to_a_validation_error_is_withheld(link, text):
+    wrapper = _linked(link, text)
     log = public_traceback(wrapper)
     detail = build_public_http_detail(
         exc=wrapper, debug_enabled=True, fallback_message="x"
     )
-    assert SECRET not in log
-    assert SECRET not in detail
-    assert "RuntimeError: bad request: " in log
-    assert detail.startswith("bad request: ")
-    assert "note: " in log
-    # The cause was hidden with ``from None``, so only the copy can name it.
-    assert log.count("Traceback") == 1
+    assert SECRET[:-3] not in log
+    assert SECRET.encode().hex() not in log
+    assert detail == WITHHELD
+    # The type, the frames and the note marker stay.
+    assert f"{type(wrapper).__name__}: {WITHHELD}" in log
+    assert "in _linked" in log
+    assert "<notes withheld: linked to a validation error>" in log
+    assert "bad request" not in log.replace('"bad request', "")
 
 
-def test_copied_validation_text_keeps_field_and_reason():
-    wrapper = _wrapped("bad request: {exc}")
-    detail = build_public_http_detail(
-        exc=wrapper, debug_enabled=True, fallback_message="x"
-    )
-    assert "1 validation error for _Model" in detail
-    assert "count" in detail
-    assert "[type=int_parsing]" in detail
-
-
-def test_copied_validation_lines_are_hidden():
-    """A copy that changes the line layout still has the lines with the input."""
-    error = _validation_error()
-    flat = " | ".join(line.strip() for line in str(error).splitlines())
-    text = public_traceback(ExceptionGroup("batch", [RuntimeError(flat), error]))
-    assert SECRET not in text
-    assert "RuntimeError: 1 validation error for _Model | count | " in text
-
-
-class _Source(BaseModel):
-    url: str
-    headers: dict[str, str]
-    retries: int
-
-
-def test_copied_nested_and_shortened_input_is_hidden():
-    """Pydantic shortens a long input, and a missing field shows its siblings."""
-    long_url = f"https://user:{SECRET}@example.com/{'a' * 200}"
+def test_escaped_input_in_a_copy_is_withheld():
+    """An input with a backslash has another form in ``errors()`` text."""
     with pytest.raises(ValidationError) as info:
-        _Source.model_validate(
-            {"url": [long_url], "headers": {"Authorization": f"Bearer {SECRET}"}}
-        )
-    error = info.value
-    assert long_url not in str(error)
-    flat = " | ".join(line.strip() for line in str(error).splitlines())
-    wrapper = ExceptionGroup(
-        "batch", [RuntimeError(flat), RuntimeError(str(error.errors())), error]
-    )
-    text = public_traceback(wrapper)
+        _Model.model_validate({"count": f"dom\\{SECRET}\n"})
+    try:
+        raise RuntimeError(f"rejected: {info.value.errors()}") from info.value
+    except RuntimeError as wrapper:
+        text = public_traceback(wrapper)
     assert SECRET not in text
-    assert "RuntimeError: 2 validation errors for _Source | url | " in text
-    assert "Field required [type=missing]" in text
+    assert "[type=int_parsing]" in text
 
 
-def test_text_without_a_validation_error_is_unchanged():
-    error = RuntimeError(f"no validation error here: {SECRET}")
-    assert public_error_text(error) == str(error)
+def test_deep_input_does_not_fail():
+    """The input is not read, so its depth has no effect."""
+    deep: list = []
+    for _ in range(900):
+        deep = [deep]
+    with pytest.raises(ValidationError) as info:
+        _Model.model_validate({"count": deep})
+    try:
+        raise RuntimeError("enqueue failed") from info.value
+    except RuntimeError as wrapper:
+        assert f"RuntimeError: {WITHHELD}" in public_traceback(wrapper)
+
+
+def test_short_inputs_do_not_change_the_text_size():
+    """The text is not searched, so the input cannot make the output grow."""
+    pieces = ["in", "pu", "re", "mo", "ve", "d", "<", ">", "e", "t"] * 4
+    with pytest.raises(ValidationError) as info:
+        _Model.model_validate({"count": pieces})
+    try:
+        raise RuntimeError("enqueue failed for this input") from info.value
+    except RuntimeError as wrapper:
+        assert public_error_text(wrapper) == WITHHELD
+        assert len(public_traceback(wrapper)) < 2000
+
+
+class _BadStr(Exception):
+    def __str__(self) -> str:
+        raise ValueError("no text")
+
+
+def _bad_errors():
+    """Chains and notes that the formatting code must not fail on."""
+    plain = _BadStr()
+    yield "str", plain
+    linked = _BadStr()
+    linked.__cause__ = _validation_error()
+    yield "str_linked", linked
+    for name, notes in [("note_type", [_BadStr(), 5]), ("notes_type", 5)]:
+        noted = RuntimeError("queue is down")
+        noted.__notes__ = notes  # type: ignore[assignment]
+        yield name, noted
+    cycle = RuntimeError("a")
+    cycle.__cause__ = RuntimeError("b")
+    cycle.__cause__.__context__ = cycle
+    yield "cycle", cycle
+
+
+@pytest.mark.parametrize(
+    "error",
+    [pytest.param(error, id=name) for name, error in _bad_errors()],
+)
+def test_public_text_does_not_raise_for_a_bad_error(error, caplog):
+    assert isinstance(public_error_text(error), str)
+    text = public_traceback(error)
+    assert type(error).__name__ in text
+    log_public_error(logging.getLogger("test"), "failed", error)
+    assert _log_text(caplog).startswith("failed\nTraceback")
+
+
+def test_bad_str_prints_as_the_interpreter_does():
+    assert public_error_text(_BadStr()) == "<exception str() failed>"
+    noted = RuntimeError("queue is down")
+    noted.__notes__ = [_BadStr(), 5]  # type: ignore[list-item]
+    assert public_traceback(noted).endswith(
+        "RuntimeError: queue is down\n<exception str() failed>\n5"
+    )
+
+
+def test_validation_error_that_cannot_list_its_errors(monkeypatch):
+    error = _validation_error()
+    monkeypatch.setattr(
+        ValidationError, "title", property(lambda self: 1 / 0), raising=False
+    )
+    assert public_error_text(error) == "<exception str() failed>"
 
 
 class _CopyingOrchestrator(_FakeOrchestrator):
@@ -460,10 +534,10 @@ def test_unhandled_copy_is_hidden_from_debug_detail_and_log(caplog, monkeypatch)
         "ConvertSource", _requests()["ConvertSource"], _CopyingOrchestrator()
     )
     assert error.code() == grpc.StatusCode.INTERNAL
-    assert SECRET not in (error.details() or "")
-    assert "enqueue failed: 1 validation error for _Model" in error.details()
+    assert error.details() == WITHHELD
     assert SECRET not in _log_text(caplog)
-    assert "RuntimeError: enqueue failed: " in _log_text(caplog)
+    assert f"RuntimeError: {WITHHELD}" in _log_text(caplog)
+    assert "1 validation error for _Model" in _log_text(caplog)
 
 
 def test_unhandled_error_log_has_the_exception_field(caplog):
@@ -475,10 +549,10 @@ def test_unhandled_error_log_has_the_exception_field(caplog):
     assert entry["message"] == (
         "Unhandled error in /ai.docling.serve.v1.DoclingServeService/ConvertSource"
     )
-    assert "RuntimeError: enqueue failed" in entry["exception"]
+    assert f"RuntimeError: {WITHHELD}" in entry["exception"]
     assert "count" in entry["exception"]
     assert "in enqueue" in entry["exception"]
     for formatter in (logging.Formatter(), ColoredLogFormatter("%(message)s")):
         text = formatter.format(record)
         assert SECRET not in text
-        assert text.count("RuntimeError: enqueue failed") == 1
+        assert text.count(f"RuntimeError: {WITHHELD}") == 1
