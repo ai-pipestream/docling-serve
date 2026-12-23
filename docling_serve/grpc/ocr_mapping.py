@@ -123,7 +123,8 @@ def _closed_literal(
             return raw
         if tag == 0:
             raise ValueError(f"{label} is unspecified")
-        raise ValueError(f"{label} tag {tag} is unknown and {raw_field} is absent")
+        state = "empty" if has_raw else "absent"
+        raise ValueError(f"{label} tag {tag} is unknown and {raw_field} is {state}")
     value = _ENUM_FROM_NAME[enum_field].get(name)
     if value is None:
         raise ValueError(f"{label} is not a known value")

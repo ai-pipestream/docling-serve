@@ -44,6 +44,7 @@ SCALAR_FIELDS = {
     "image_export_mode": ("_map_image_ref_mode", pb.IMAGE_REF_MODE_EMBEDDED),
     "ocr_engine": ("_map_ocr_engine", pb.OCR_ENGINE_EASYOCR),
     "pdf_backend": ("_map_pdf_backend", pb.PDF_BACKEND_PYPDFIUM2),
+    "pipeline": ("_map_pipeline", pb.PROCESSING_PIPELINE_STANDARD),
     "table_mode": ("_map_table_mode", pb.TABLE_FORMER_MODE_FAST),
     "vlm_pipeline_model": ("_map_vlm_model_type", pb.VLM_MODEL_TYPE_SMOLDOCLING),
 }
@@ -85,7 +86,44 @@ def _vlm_local_options(field: str, tag: int) -> pb.ConvertDocumentOptions:
     return options
 
 
+LABEL_PARENTS = (
+    "picture_description_local",
+    "picture_description_api",
+    "picture_description_custom_config",
+)
+LABEL_LISTS = ("classification_allow", "classification_deny")
+
+
+def _label_options(parent: str, name: str, *tags: int) -> pb.ConvertDocumentOptions:
+    options = pb.ConvertDocumentOptions()
+    message = getattr(options, parent)
+    if parent == "picture_description_local":
+        message.repo_id = "org/model"
+    elif parent == "picture_description_api":
+        message.url = "https://example.com/v1/chat/completions"
+    else:
+        message.engine_options.engine_type = pb.VLM_ENGINE_TYPE_TRANSFORMERS
+        message.model_spec.name = "model"
+        message.model_spec.default_repo_id = "org/model"
+        message.model_spec.prompt = "Describe the picture."
+        message.model_spec.response_format = pb.RESPONSE_FORMAT_MARKDOWN
+    getattr(message, name).extend(tags)
+    return options
+
+
+def _label_cases(*extra: int):
+    known = pb.PICTURE_CLASSIFICATION_LABEL_BAR_CHART
+    for parent in LABEL_PARENTS:
+        for name in LABEL_LISTS:
+            yield pytest.param(
+                f"{parent}.{name}",
+                _label_options(parent, name, known, *extra),
+                id=f"{parent}.{name}",
+            )
+
+
 def _unknown_tag_cases():
+    yield from _label_cases(UNKNOWN)
     for field in SCALAR_FIELDS:
         yield pytest.param(field, _scalar_options(field, UNKNOWN), id=field)
     for field, (_, known) in REPEATED_FIELDS.items():
@@ -107,6 +145,11 @@ def _unsupported_tag_cases():
     for field, (mapper, known) in VLM_LOCAL_FIELDS.items():
         yield pytest.param(
             mapper, _vlm_local_options(field, known), field, id=f"vlm_local_{field}"
+        )
+    for case in _label_cases():
+        field, options = case.values
+        yield pytest.param(
+            "_map_picture_classification_label", options, field, id=case.id
         )
 
 
@@ -157,6 +200,55 @@ def test_unspecified_in_a_repeated_field_is_rejected(field):
         to_convert_options(_repeated_options(field, known, 0))
     assert field in str(info.value)
     assert "UNSPECIFIED" in str(info.value)
+
+
+@pytest.mark.parametrize(("field", "options"), list(_label_cases(0)))
+def test_unspecified_label_is_rejected(field, options):
+    with pytest.raises(ValueError) as info:
+        to_convert_options(options)
+    assert field in str(info.value)
+    assert "UNSPECIFIED" in str(info.value)
+
+
+def test_allow_list_of_unknown_labels_does_not_become_no_filter():
+    """An empty allow list is no filter in docling: every picture is described."""
+    options = _label_options("picture_description_api", "classification_allow", UNKNOWN)
+    with pytest.raises(ValueError, match="classification_allow"):
+        to_convert_options(options)
+
+
+@pytest.mark.parametrize("parent", LABEL_PARENTS)
+def test_known_and_omitted_labels_are_unchanged(parent):
+    from docling_core.types.doc import PictureClassificationLabel
+
+    known = pb.PICTURE_CLASSIFICATION_LABEL_BAR_CHART
+    mapped = getattr(
+        to_convert_options(_label_options(parent, "classification_allow", known)),
+        parent,
+    )
+    assert mapped.classification_allow == [PictureClassificationLabel.BAR_CHART]
+    assert "classification_deny" not in mapped.model_fields_set
+    omitted = getattr(
+        to_convert_options(_label_options(parent, "classification_allow")), parent
+    )
+    assert "classification_allow" not in omitted.model_fields_set
+
+
+def test_negative_pipeline_tag_is_rejected():
+    options = pb.ConvertDocumentOptions()
+    options.pipeline = -1
+    with pytest.raises(ValueError, match="pipeline tag -1 is unknown"):
+        to_convert_options(options)
+
+
+def test_typed_ocr_enum_says_an_empty_raw_companion_is_empty():
+    options = pb.ConvertDocumentOptions()
+    options.rapidocr.backend = UNKNOWN
+    options.rapidocr.backend_raw = ""
+    with pytest.raises(ValueError) as info:
+        to_convert_options(options)
+    assert "backend_raw is empty" in str(info.value)
+    assert "absent" not in str(info.value)
 
 
 def test_omitted_fields_keep_the_defaults():
@@ -227,7 +319,12 @@ class _RecordingOrchestrator:
 
 
 async def _call(send, orchestrator):
-    settings = DoclingServeSettings(eng_kind=AsyncEngine.LOCAL)
+    # The policy must not reject the request first: the mapping is under test.
+    settings = DoclingServeSettings(
+        eng_kind=AsyncEngine.LOCAL,
+        enable_remote_services=True,
+        allow_custom_picture_description_config=True,
+    )
     service = DoclingServeGrpcService(
         orchestrator=orchestrator,
         policy=build_service_policy(settings),
@@ -317,9 +414,13 @@ def test_stream_rejects_unknown_tag_as_invalid_argument(field, options):
     assert orchestrator.enqueued == 0
 
 
-def test_servicer_accepts_explicit_unspecified_scalar():
+@pytest.mark.parametrize(
+    "options",
+    [_scalar_options("pdf_backend", 0), _scalar_options("pipeline", 0)]
+    + [case.values[1] for case in _label_cases()],
+)
+def test_servicer_accepts_unspecified_scalar_and_known_labels(options):
     orchestrator = _RecordingOrchestrator()
-    options = _scalar_options("pdf_backend", 0)
 
     async def send(channel):
         stub = svc_grpc.DoclingServeServiceStub(channel)

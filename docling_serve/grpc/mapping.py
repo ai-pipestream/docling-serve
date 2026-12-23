@@ -115,6 +115,7 @@ from docling_serve.datamodel.convert import ConvertDocumentsRequestOptions
 from docling_serve.settings import docling_serve_settings
 
 from .docling_document_converter import docling_document_to_proto
+from .enum_tags import optional_enum, repeated_enum
 from .gen.ai.docling.serve.v1 import docling_serve_types_pb2
 from .ocr_mapping import apply_typed_ocr_options
 
@@ -260,38 +261,6 @@ def _enum_name(enum_cls, value: int) -> Optional[str]:
         return enum_cls.Name(value)
     except Exception:
         return None
-
-
-def _known_tag(mapper, enum_cls, value: int, field: str):
-    """Map a non-zero request tag, or raise. A tag never becomes a default.
-
-    A number the proto does not name is unknown. A tag the proto names but
-    the installed docling does not have is unsupported. Both are errors.
-    """
-    mapped = mapper(value)
-    if mapped is not None:
-        return mapped
-    name = _enum_name(enum_cls, value)
-    if name is None:
-        raise ValueError(f"{field} tag {value} is unknown")
-    raise ValueError(f"{field} {name} is not supported by the installed docling engine")
-
-
-def _optional_tag(mapper, enum_cls, value: int, field: str):
-    """Map an optional enum. UNSPECIFIED (0) is None, so the default stays."""
-    if value == 0:
-        return None
-    return _known_tag(mapper, enum_cls, value, field)
-
-
-def _repeated_tags(mapper, enum_cls, values, field: str) -> list:
-    """Map a repeated enum. UNSPECIFIED and unknown entries are errors."""
-    mapped = []
-    for value in values:
-        if value == 0:
-            raise ValueError(f"{field} contains UNSPECIFIED")
-        mapped.append(_known_tag(mapper, enum_cls, value, field))
-    return mapped
 
 
 def _map_input_format(value: int) -> Optional[InputFormat]:
@@ -641,18 +610,17 @@ def _dict_to_scalar_map(
     return out
 
 
-def _map_picture_classification_labels(values) -> list[PictureClassificationLabel]:
-    out: list[PictureClassificationLabel] = []
-    for value in values:
-        name = _enum_name(docling_serve_types_pb2.PictureClassificationLabel, value)
-        if not name or name.endswith("_UNSPECIFIED"):
-            continue
-        member = name.removeprefix("PICTURE_CLASSIFICATION_LABEL_")
-        try:
-            out.append(PictureClassificationLabel[member])
-        except KeyError:
-            continue
-    return out
+def _map_picture_classification_label(
+    value: int,
+) -> Optional[PictureClassificationLabel]:
+    name = _enum_name(docling_serve_types_pb2.PictureClassificationLabel, value)
+    if not name:
+        return None
+    member = name.removeprefix("PICTURE_CLASSIFICATION_LABEL_")
+    try:
+        return PictureClassificationLabel[member]
+    except KeyError:
+        return None
 
 
 def _map_vlm_engine_type(value: int) -> Optional[VlmEngineType]:
@@ -904,11 +872,8 @@ def to_pdf_backend_options(
 
     effective_backend = pdf_backend
     if effective_backend is None and proto_options.HasField("pdf_backend"):
-        effective_backend = _optional_tag(
-            _map_pdf_backend,
-            docling_serve_types_pb2.PdfBackend,
-            proto_options.pdf_backend,
-            "pdf_backend",
+        effective_backend = optional_enum(
+            proto_options, "pdf_backend", _map_pdf_backend
         )
 
     if effective_backend == PdfBackend.PYPDFIUM2:
@@ -958,12 +923,18 @@ def _to_picture_description_vlm_engine_options(
     if proto.HasField("picture_area_threshold"):
         data["picture_area_threshold"] = proto.picture_area_threshold
     if proto.classification_allow:
-        data["classification_allow"] = _map_picture_classification_labels(
-            proto.classification_allow
+        data["classification_allow"] = repeated_enum(
+            proto,
+            "classification_allow",
+            _map_picture_classification_label,
+            "picture_description_custom_config",
         )
     if proto.classification_deny:
-        data["classification_deny"] = _map_picture_classification_labels(
-            proto.classification_deny
+        data["classification_deny"] = repeated_enum(
+            proto,
+            "classification_deny",
+            _map_picture_classification_label,
+            "picture_description_custom_config",
         )
     if proto.HasField("classification_min_confidence"):
         data["classification_min_confidence"] = proto.classification_min_confidence
@@ -1089,24 +1060,22 @@ def _to_vlm_model_local(proto) -> VlmModelLocal:
     if proto.HasField("scale"):
         data["scale"] = proto.scale
     _apply_response_format(data, proto, field_label="VlmModelLocal")
-    if proto.HasField("inference_framework"):
-        val = _optional_tag(
-            _map_inference_framework,
-            docling_serve_types_pb2.InferenceFramework,
-            proto.inference_framework,
-            "vlm_pipeline_model_local.inference_framework",
-        )
-        if val is not None:
-            data["inference_framework"] = val
-    if proto.HasField("transformers_model_type"):
-        val = _optional_tag(
-            _map_transformers_model_type,
-            docling_serve_types_pb2.TransformersModelType,
-            proto.transformers_model_type,
-            "vlm_pipeline_model_local.transformers_model_type",
-        )
-        if val is not None:
-            data["transformers_model_type"] = val
+    val = optional_enum(
+        proto,
+        "inference_framework",
+        _map_inference_framework,
+        "vlm_pipeline_model_local",
+    )
+    if val is not None:
+        data["inference_framework"] = val
+    val = optional_enum(
+        proto,
+        "transformers_model_type",
+        _map_transformers_model_type,
+        "vlm_pipeline_model_local",
+    )
+    if val is not None:
+        data["transformers_model_type"] = val
     if proto.extra_generation_config:
         data["extra_generation_config"] = _scalar_map_to_dict(
             proto.extra_generation_config
@@ -1365,14 +1334,7 @@ def requested_output_formats(
 ) -> set[OutputFormat]:
     if not proto_options or not proto_options.to_formats:
         return set()
-    return set(
-        _repeated_tags(
-            _map_output_format,
-            docling_serve_types_pb2.OutputFormat,
-            proto_options.to_formats,
-            "to_formats",
-        )
-    )
+    return set(repeated_enum(proto_options, "to_formats", _map_output_format))
 
 
 def caption_placement_from_options(
@@ -1402,30 +1364,18 @@ def to_convert_options(  # noqa: C901
         return ConvertDocumentsRequestOptions()
 
     if proto_options.from_formats:
-        data["from_formats"] = _repeated_tags(
-            _map_input_format,
-            docling_serve_types_pb2.InputFormat,
-            proto_options.from_formats,
-            "from_formats",
+        data["from_formats"] = repeated_enum(
+            proto_options, "from_formats", _map_input_format
         )
 
     if proto_options.to_formats:
-        data["to_formats"] = _repeated_tags(
-            _map_output_format,
-            docling_serve_types_pb2.OutputFormat,
-            proto_options.to_formats,
-            "to_formats",
+        data["to_formats"] = repeated_enum(
+            proto_options, "to_formats", _map_output_format
         )
 
-    if proto_options.HasField("image_export_mode"):
-        val = _optional_tag(
-            _map_image_ref_mode,
-            docling_serve_types_pb2.ImageRefMode,
-            proto_options.image_export_mode,
-            "image_export_mode",
-        )
-        if val is not None:
-            data["image_export_mode"] = val
+    val = optional_enum(proto_options, "image_export_mode", _map_image_ref_mode)
+    if val is not None:
+        data["image_export_mode"] = val
 
     if proto_options.HasField("do_ocr"):
         data["do_ocr"] = proto_options.do_ocr
@@ -1433,15 +1383,9 @@ def to_convert_options(  # noqa: C901
     if proto_options.HasField("force_ocr"):
         data["force_ocr"] = proto_options.force_ocr
 
-    if proto_options.HasField("pdf_backend"):
-        val = _optional_tag(
-            _map_pdf_backend,
-            docling_serve_types_pb2.PdfBackend,
-            proto_options.pdf_backend,
-            "pdf_backend",
-        )
-        if val is not None:
-            data["pdf_backend"] = val
+    val = optional_enum(proto_options, "pdf_backend", _map_pdf_backend)
+    if val is not None:
+        data["pdf_backend"] = val
 
     if proto_options.HasField("pdf_backend_options"):
         to_pdf_backend_options(
@@ -1449,33 +1393,16 @@ def to_convert_options(  # noqa: C901
             pdf_backend=data.get("pdf_backend"),  # type: ignore[arg-type]
         )
 
-    if proto_options.HasField("table_mode"):
-        val = _optional_tag(
-            _map_table_mode,
-            docling_serve_types_pb2.TableFormerMode,
-            proto_options.table_mode,
-            "table_mode",
-        )
-        if val is not None:
-            data["table_mode"] = val
+    val = optional_enum(proto_options, "table_mode", _map_table_mode)
+    if val is not None:
+        data["table_mode"] = val
 
     if proto_options.HasField("table_cell_matching"):
         data["table_cell_matching"] = proto_options.table_cell_matching
 
-    if proto_options.HasField("pipeline"):
-        val = _map_pipeline(proto_options.pipeline)
-        if val is not None:
-            data["pipeline"] = val
-        else:
-            # A tag this proto knows but the installed engine lacks (e.g. NATIVE on
-            # docling-slim < 2.126) must not fall through to the default pipeline.
-            name = _enum_name(
-                docling_serve_types_pb2.ProcessingPipeline, proto_options.pipeline
-            )
-            if name is not None:
-                raise ValueError(
-                    f"Pipeline {name} is not supported by the installed docling engine."
-                )
+    val = optional_enum(proto_options, "pipeline", _map_pipeline)
+    if val is not None:
+        data["pipeline"] = val
 
     if proto_options.HasField("page_range"):
         span = proto_options.page_range
@@ -1529,12 +1456,18 @@ def to_convert_options(  # noqa: C901
                 local.generation_config
             )
         if local.classification_allow:
-            local_data["classification_allow"] = _map_picture_classification_labels(
-                local.classification_allow
+            local_data["classification_allow"] = repeated_enum(
+                local,
+                "classification_allow",
+                _map_picture_classification_label,
+                "picture_description_local",
             )
         if local.classification_deny:
-            local_data["classification_deny"] = _map_picture_classification_labels(
-                local.classification_deny
+            local_data["classification_deny"] = repeated_enum(
+                local,
+                "classification_deny",
+                _map_picture_classification_label,
+                "picture_description_local",
             )
         if local.HasField("classification_min_confidence"):
             local_data["classification_min_confidence"] = (
@@ -1558,12 +1491,18 @@ def to_convert_options(  # noqa: C901
         if api.HasField("prompt"):
             api_data["prompt"] = api.prompt
         if api.classification_allow:
-            api_data["classification_allow"] = _map_picture_classification_labels(
-                api.classification_allow
+            api_data["classification_allow"] = repeated_enum(
+                api,
+                "classification_allow",
+                _map_picture_classification_label,
+                "picture_description_api",
             )
         if api.classification_deny:
-            api_data["classification_deny"] = _map_picture_classification_labels(
-                api.classification_deny
+            api_data["classification_deny"] = repeated_enum(
+                api,
+                "classification_deny",
+                _map_picture_classification_label,
+                "picture_description_api",
             )
         if api.HasField("classification_min_confidence"):
             api_data["classification_min_confidence"] = (
@@ -1571,15 +1510,9 @@ def to_convert_options(  # noqa: C901
             )
         data["picture_description_api"] = PictureDescriptionApi.model_validate(api_data)
 
-    if proto_options.HasField("vlm_pipeline_model"):
-        val = _optional_tag(
-            _map_vlm_model_type,
-            docling_serve_types_pb2.VlmModelType,
-            proto_options.vlm_pipeline_model,
-            "vlm_pipeline_model",
-        )
-        if val is not None:
-            data["vlm_pipeline_model"] = val
+    val = optional_enum(proto_options, "vlm_pipeline_model", _map_vlm_model_type)
+    if val is not None:
+        data["vlm_pipeline_model"] = val
 
     if proto_options.HasField("vlm_pipeline_model_local"):
         data["vlm_pipeline_model_local"] = _to_vlm_model_local(
@@ -1649,14 +1582,7 @@ def to_convert_options(  # noqa: C901
             proto_options.layout_custom_config
         )
 
-    ocr_engine = None
-    if proto_options.HasField("ocr_engine"):
-        ocr_engine = _optional_tag(
-            _map_ocr_engine,
-            docling_serve_types_pb2.OcrEngine,
-            proto_options.ocr_engine,
-            "ocr_engine",
-        )
+    ocr_engine = optional_enum(proto_options, "ocr_engine", _map_ocr_engine)
     ocr_preset = _preset_from_proto(proto_options, "ocr_preset")
     ocr_custom = (
         _scalar_map_to_dict(proto_options.ocr_custom_config)

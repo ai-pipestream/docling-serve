@@ -244,8 +244,7 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         options_proto = body.options if body.HasField("options") else None
         sources = self._parse_sources(body.sources)
         options = self._parse_options(options_proto)
-        # After _parse_options: it rejects a to_formats tag that is not known.
-        requested_formats = requested_output_formats(options_proto)
+        requested_formats = requested_output_formats(options_proto)  # once validated
         callbacks = self._parse_callbacks(body.callbacks)
         self._ensure_doc_format(options, requested_formats)
         target = self._parse_target(body)
@@ -280,8 +279,7 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         )
         sources = self._parse_sources(body.sources)
         options = self._parse_options(options_proto)
-        # After _parse_options: it rejects a to_formats tag that is not known.
-        requested_formats = requested_output_formats(options_proto)
+        requested_formats = requested_output_formats(options_proto)  # once validated
         callbacks = self._parse_callbacks(body.callbacks)
         self._ensure_doc_format(options, requested_formats)
         target = self._parse_target(body)

@@ -42,7 +42,7 @@ from docling_serve.grpc.mapping import (
     _map_ocr_engine,
     _map_output_format,
     _map_pdf_backend,
-    _map_picture_classification_labels,
+    _map_picture_classification_label,
     _map_pipeline,
     _map_response_format,
     _map_table_mode,
@@ -340,13 +340,13 @@ def test_to_convert_options_native_pipeline_maps():
     assert mapped.pipeline == ProcessingPipeline.NATIVE
 
 
-def test_to_convert_options_unknown_pipeline_int_dropped():
-    """A numeric tag this proto does not know (newer client) is ignored, matching
-    the lenient handling of every other enum field."""
+def test_to_convert_options_unknown_pipeline_int_rejected():
+    """A numeric tag this proto does not know (newer client) is rejected, like
+    every other enum field. It must not run the default pipeline."""
     opts = docling_serve_types_pb2.ConvertDocumentOptions()
     opts.pipeline = 999
-    mapped = to_convert_options(opts)
-    assert mapped.pipeline == to_convert_options(None).pipeline
+    with pytest.raises(ValueError, match="pipeline tag 999 is unknown"):
+        to_convert_options(opts)
 
 
 def test_processing_pipeline_proto_covers_pydantic():
@@ -1097,15 +1097,15 @@ def test_ocr_engine_proto_covers_pydantic_enum_values():
 
 
 def test_picture_classification_labels_are_enums_not_strings():
-    labels = _map_picture_classification_labels(
-        [
-            docling_serve_types_pb2.PICTURE_CLASSIFICATION_LABEL_UNSPECIFIED,
+    labels = [
+        _map_picture_classification_label(value)
+        for value in (
             docling_serve_types_pb2.PICTURE_CLASSIFICATION_LABEL_BAR_CHART,
             docling_serve_types_pb2.PICTURE_CLASSIFICATION_LABEL_TABLE,
             docling_serve_types_pb2.PICTURE_CLASSIFICATION_LABEL_QR_CODE,
-            9999,  # unknown proto ordinal is skipped
-        ]
-    )
+        )
+    ]
+    # test_grpc_unknown_enum_tags.py has the rejected labels.
     assert labels == [
         PictureClassificationLabel.BAR_CHART,
         PictureClassificationLabel.TABLE,
