@@ -5,7 +5,6 @@ import traceback
 from collections import ChainMap, UserDict, UserList, deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain, islice
-from tempfile import _TemporaryFileWrapper
 from types import MappingProxyType, MemberDescriptorType
 from urllib.parse import quote
 
@@ -31,7 +30,6 @@ _VALIDATION_ERRORS = (ValidationError, ValidationException)
 _PRINTED_FROM = frozenset(
     {
         "__getattribute__",
-        "__getattr__",
         "__class__",
         "__cause__",
         "__context__",
@@ -201,14 +199,16 @@ def _replaces_what_is_printed(cls: type[BaseException]) -> bool:
     Such a class can return or raise anything when its error is printed, and
     something else when it is checked. ``None``, ``True`` and ``False`` are
     safe, such as ``__cause__ = None``.
+
+    ``__getattr__`` does not count, although it can give notes: Ray's errors
+    and ``urllib.error.HTTPError`` use it to pass on what they wrap. The notes
+    it gives are checked like any others.
     """
     names = _PRINTED_FROM.union(
         *(more for base, more in _PRINTED_FROM_CLASS if issubclass(cls, base))
     )
     for base in _CLASS_MRO(cls):
-        # ``urllib.error.HTTPError`` is one of these: it passes on what the
-        # response body has, and that has no notes.
-        if base in _BUILTIN_FIELDS or base is _TemporaryFileWrapper:
+        if base in _BUILTIN_FIELDS:
             continue
         attributes = _CLASS_DICT(base)
         for name in names & attributes.keys():
@@ -219,7 +219,11 @@ def _replaces_what_is_printed(cls: type[BaseException]) -> bool:
 
 def _held_by_exception(value: BaseException) -> Iterable[object]:
     attributes = _EXC_DICT(value)
-    notes: object = getattr(value, "__notes__", None)
+    notes: object
+    try:
+        notes = getattr(value, "__notes__", None)
+    except Exception as error:
+        notes = error  # From ``__getattr__``. The interpreter prints it.
     held: list[object] = [
         _EXC_ARGS(value) or None,
         _EXC_CAUSE(value),

@@ -620,14 +620,13 @@ class _SecondReadError(Exception):
         return [] if self.reads == 1 else [_validation_error()]
 
 
-class _LaterNotesError(Exception):
-    """Has no ``__notes__`` at first, and a validation error in them later."""
+class _GivesNotesError(Exception):
+    """Gives notes that are not in its ``__dict__``."""
 
     def __getattr__(self, name):
-        if name != "__notes__" or not vars(self).setdefault("asked", []):
-            vars(self).setdefault("asked", []).append(name)
-            raise AttributeError(name)
-        return [_validation_error()]
+        if name == "__notes__":
+            return [_validation_error()]
+        raise AttributeError(name)
 
 
 class _TextPropertyError(SyntaxError):
@@ -938,7 +937,7 @@ def test_endless_keys_of_a_mapping_proxy_stop_at_the_limit():
         pytest.param(_TracebackRaisesError("failed"), id="traceback_raises"),
         pytest.param(_SuppressRaisesError("failed"), id="suppress_raises"),
         pytest.param(_SecondReadError("failed"), id="second_read"),
-        pytest.param(_LaterNotesError("failed"), id="getattr_second_read"),
+        pytest.param(_GivesNotesError("failed"), id="getattr_notes"),
         pytest.param(_TextPropertyError("failed"), id="syntax_error_text"),
         pytest.param(_SaysItIsAGroupError("failed"), id="other_class"),
         pytest.param(_NotesConstantError("failed"), id="notes_constant"),
@@ -976,9 +975,7 @@ def test_no_imported_error_class_is_withheld_for_its_attributes():
         for cls in classes
         if _replaces_what_is_printed(cls)
     }
-    # A deprecated class of jsonschema that has ``__getattr__``. Whether it is
-    # imported depends on the other tests.
-    assert withheld <= {"jsonschema.exceptions._WrappedReferencingError"}
+    assert withheld == set()
 
 
 @pytest.mark.parametrize("cls", [_NoAttributesError, _ConstantCauseError])
@@ -991,14 +988,28 @@ def test_http_error_of_the_standard_library_keeps_its_text():
     assert public_error_text(error) == "HTTP Error 404: Not Found"
 
 
-def test_error_whose_notes_cannot_be_read_is_withheld():
-    """It can raise this once and give a note when it is printed."""
+def test_ray_error_keeps_its_text_without_a_validation_error():
+    """Ray makes a class for each error, and passes on what the error has."""
+    ray_errors = pytest.importorskip("ray.exceptions")
+    cause = ConnectionError("Connection refused")
+    cause.add_note("redis.internal:6379")
+    error = ray_errors.RayTaskError("health", "remote traceback", cause)
+    text, stacktrace = public_exception_details(error.as_instanceof_cause())
+    assert "remote traceback" in text
+    assert "redis.internal:6379" in stacktrace
 
+    cause.__cause__ = _validation_error()
+    text, stacktrace = public_exception_details(error.as_instanceof_cause())
+    assert text == WITHHELD
+    assert SECRET not in stacktrace
+
+
+def test_error_whose_notes_cannot_be_read_keeps_its_text():
     class _NotesFail(Exception):
         def __getattr__(self, name):
             raise KeyError(name)
 
-    assert public_error_text(_NotesFail("disk full")) == WITHHELD
+    assert public_error_text(_NotesFail("disk full")) == "disk full"
 
 
 def test_error_class_is_not_kept_after_the_check():
