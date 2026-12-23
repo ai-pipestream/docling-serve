@@ -227,9 +227,12 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         violates policy.
         """
         options = normalize_options(options, self._policy)
-        detail = validate_request(
-            sources, options, target, self._policy, chunk=chunk, callbacks=callbacks
-        )
+        try:
+            detail = validate_request(
+                sources, options, target, self._policy, chunk=chunk, callbacks=callbacks
+            )
+        except (SourceConnectorConfigError, TargetConnectorConfigError) as exc:
+            raise RequestRejected(str(exc)) from exc
         if detail is not None:
             raise RequestRejected(detail)
         return options
@@ -644,6 +647,9 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
                 context, grpc.StatusCode.INVALID_ARGUMENT, str(exc.detail)
             )
             return empty
+        except (SourceConnectorConfigError, TargetConnectorConfigError) as exc:
+            await self._abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+            return empty
 
         try:
             sources = [
@@ -890,6 +896,8 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
             validate_extract_request(extract_request, self._policy)
         except HTTPException as exc:
             raise RequestRejected(str(exc.detail)) from exc
+        except (SourceConnectorConfigError, TargetConnectorConfigError) as exc:
+            raise RequestRejected(str(exc)) from exc
         try:
             check_request_version(extract_request.options, accept_extraction_version)
         except ValueError as exc:

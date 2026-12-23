@@ -23,17 +23,25 @@ def public_error_text(exc: BaseException) -> str:
 
 
 def public_traceback(exc: BaseException) -> str:
-    """Format ``exc`` and its causes for the log, without rejected input."""
+    """Format ``exc``, its causes and its group members without rejected input."""
+    return _format_chain(exc, set())
+
+
+def _format_chain(exc: BaseException, seen: set[int]) -> str:
     chain: list[str] = []
-    seen: set[int] = set()
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
         frames = "".join(traceback.format_tb(current.__traceback__))
-        chain.append(
+        lines = [
             f"Traceback (most recent call last):\n{frames}"
-            f"{type(current).__name__}: {public_error_text(current)}"
-        )
+            f"{type(current).__name__}: {public_error_text(current)}",
+            *getattr(current, "__notes__", ()),
+        ]
+        if isinstance(current, BaseExceptionGroup):
+            for index, member in enumerate(current.exceptions, start=1):
+                lines.append(f"Group member {index}:\n{_format_chain(member, seen)}")
+        chain.append("\n".join(lines))
         if current.__cause__ is not None:
             current = current.__cause__
         elif current.__suppress_context__:

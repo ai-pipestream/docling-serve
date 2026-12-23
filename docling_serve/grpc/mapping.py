@@ -755,14 +755,16 @@ def _to_base_vlm_engine_options(proto) -> BaseVlmEngineOptions:
 
     Unset trust keeps ``BaseVlmEngineOptions`` so defaults do not change.
     A set flag instantiates the concrete inline subclass. API engines reject
-    the flag. An unknown engine with the flag set is rejected rather than
-    applied to the transformers fallback.
+    the flag. An unknown engine is rejected. An omitted engine means
+    transformers, unless the flag is set.
     """
     engine = _map_vlm_engine_type(proto.engine_type)
     has_trust = proto.HasField("trust_remote_code")
     if engine is None:
         if has_trust:
             raise ValueError("trust_remote_code requires a known VLM engine_type")
+        if proto.engine_type != docling_serve_types_pb2.VLM_ENGINE_TYPE_UNSPECIFIED:
+            raise ValueError(f"VLM engine_type is unknown ({proto.engine_type})")
         return BaseVlmEngineOptions(engine_type=VlmEngineType.TRANSFORMERS)
     if not has_trust:
         return BaseVlmEngineOptions(engine_type=engine)

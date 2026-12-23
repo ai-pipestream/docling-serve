@@ -14,6 +14,7 @@ import pytest
 from fastapi import HTTPException
 from pydantic import BaseModel, ValidationError
 
+from docling.models.inference_engines.vlm.base import VlmEngineType
 from docling_jobkit.datamodel.task import Task
 
 from docling_serve.grpc.extraction_mapping import (
@@ -27,11 +28,11 @@ from docling_serve.grpc.gen.ai.docling.serve.v1 import (
     docling_serve_stream_pb2_grpc as stream_grpc,
     docling_serve_types_pb2 as pb,
 )
-from docling_serve.grpc.mapping import _to_vlm_model_spec
+from docling_serve.grpc.mapping import _to_vlm_model_spec, to_convert_options
 from docling_serve.grpc.server import DoclingServeGrpcService, PublicErrorInterceptor
 from docling_serve.grpc.streaming import DoclingStreamingGrpcService
 from docling_serve.policy import build_service_policy, validate_extract_request
-from docling_serve.public_errors import build_public_http_detail
+from docling_serve.public_errors import build_public_http_detail, public_traceback
 from docling_serve.settings import AsyncEngine, DoclingServeSettings
 
 pytestmark = pytest.mark.unit
@@ -231,6 +232,52 @@ def test_unhandled_validation_error_is_logged_without_input(caplog):
     assert "in enqueue" in text
 
 
+def test_unhandled_stream_error_is_logged_without_input(caplog):
+    request = stream.StreamDocumentRequest(request=_fill(pb.ConvertDocumentRequest()))
+
+    async def send(channel):
+        stub = stream_grpc.DoclingStreamingServiceStub(channel)
+        with pytest.raises(grpc.aio.AioRpcError) as info:
+            async for _ in stub.StreamDocument(request):
+                pass
+        return info.value
+
+    error = asyncio.run(_call(send, _FailingOrchestrator()))
+    assert error.code() == grpc.StatusCode.INTERNAL
+    assert SECRET not in _log_text(caplog)
+    assert "RuntimeError: enqueue failed" in _log_text(caplog)
+
+
+def test_traceback_keeps_notes_and_grouped_errors_without_input():
+    error = _validation_error()
+    error.add_note("while reading page 3")
+    text = public_traceback(ExceptionGroup("batch failed", [error, KeyError("k")]))
+    assert SECRET not in text
+    assert "batch failed" in text
+    assert "count" in text
+    assert "while reading page 3" in text
+    assert "KeyError: 'k'" in text
+
+
+@pytest.mark.parametrize(
+    "method",
+    ["ExtractSourceAsync", "ConvertSource", "ConvertSourceBatch", "ChunkHybridSource"],
+)
+@pytest.mark.parametrize("role", ["source", "target"])
+@pytest.mark.parametrize("kind", ["s3", "databricks_volumes"])
+def test_bad_generic_connector_config_is_invalid_argument(method, role, kind, caplog):
+    """The connector factory rejects these inside the policy checks."""
+    caplog.set_level(logging.DEBUG)
+    part = pb.Source() if role == "source" else pb.Target()
+    part.generic.kind = kind
+    part.generic.attributes["access_key"].string_value = SECRET
+    error = _rejection(method, _requests(**{role: part})[method])
+    assert error.code() == grpc.StatusCode.INVALID_ARGUMENT
+    assert error.details()
+    assert SECRET not in error.details()
+    assert SECRET not in _log_text(caplog)
+
+
 def test_debug_detail_hides_input():
     detail = build_public_http_detail(
         exc=_validation_error(), debug_enabled=True, fallback_message="x"
@@ -276,3 +323,28 @@ def test_unknown_override_engine_is_rejected(field, tag):
     getattr(spec, field).add().engine_type = tag
     with pytest.raises(ValueError, match=field):
         _to_vlm_model_spec(spec)
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        "vlm_pipeline_custom_config",
+        "picture_description_custom_config",
+        "code_formula_custom_config",
+    ],
+)
+def test_unknown_engine_type_is_rejected(config):
+    """An unknown engine must not run as the transformers default."""
+    options = pb.ConvertDocumentOptions()
+    message = getattr(options, config)
+    message.model_spec.name = "n"
+    message.model_spec.default_repo_id = "o/m"
+    message.model_spec.prompt = "p"
+    message.model_spec.response_format = pb.RESPONSE_FORMAT_MARKDOWN
+    message.engine_options.engine_type = 99
+    with pytest.raises(ValueError, match="engine_type"):
+        to_convert_options(options)
+    # Omitted and UNSPECIFIED look the same on the wire: the default stays.
+    message.engine_options.engine_type = 0
+    mapped = getattr(to_convert_options(options), config)
+    assert mapped.engine_options.engine_type == VlmEngineType.TRANSFORMERS
