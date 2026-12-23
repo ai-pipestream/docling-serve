@@ -6,6 +6,7 @@ propagating HTTP headers into log records.
 """
 
 import contextvars
+import copy
 import json
 import logging
 import time
@@ -14,6 +15,11 @@ from typing import Any
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
+
+from docling_serve.public_errors import (
+    format_withheld_traceback,
+    has_validation_error,
+)
 
 # Context variable to store request-scoped log data
 _log_context: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
@@ -33,7 +39,52 @@ EXCLUDED_LOG_HEADERS: frozenset[str] = frozenset(
 )
 
 
-class ColoredLogFormatter(logging.Formatter):
+MESSAGE_WITHHELD = "<message withheld: linked to a validation error>"
+
+
+class PublicExceptionFormatter(logging.Formatter):
+    """Formatter that does not print the input a validation error rejected.
+
+    A record with ``exc_info`` comes from ``logger.exception`` in this service
+    or in a library, such as the server's log of an unhandled error.
+    """
+
+    def formatException(self, ei) -> str:
+        exc = ei[1]
+        if exc is None or not has_validation_error(exc):
+            return super().formatException(ei)
+        return format_withheld_traceback(exc)
+
+    def public_record(self, record: logging.LogRecord) -> logging.LogRecord:
+        """Return a record that is safe to format.
+
+        If ``exc_info`` holds a validation error, the message can quote it. A
+        message with arguments is replaced by its template, which is the text in
+        the logging call. A message without arguments can be an f-string, so it
+        is withheld. The traceback is formatted once and stored on the copy so
+        ``format`` does not walk the exception graph again.
+        """
+        exc = record.exc_info[1] if record.exc_info else None
+        if exc is None or not has_validation_error(exc):
+            return record
+        public = copy.copy(record)
+        if not (isinstance(record.msg, str) and record.args):
+            public.msg = MESSAGE_WITHHELD
+        public.args = ()
+        public.exc_text = format_withheld_traceback(exc)
+        public.exc_info = None
+        return public
+
+    def format(self, record: logging.LogRecord) -> str:
+        if not record.exc_info:
+            return super().format(record)
+        public = self.public_record(record)
+        if public is record and not record.exc_text:
+            record.exc_text = super().formatException(record.exc_info)
+        return super().format(public)
+
+
+class ColoredLogFormatter(PublicExceptionFormatter):
     """Colored formatter for text log output."""
 
     COLOR_CODES = {
@@ -66,7 +117,7 @@ def clear_log_context() -> None:
     _log_context.set({})
 
 
-class JSONLogFormatter(logging.Formatter):
+class JSONLogFormatter(PublicExceptionFormatter):
     """
     JSON log formatter that includes context data from request headers.
 
@@ -76,6 +127,8 @@ class JSONLogFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         """Format the log record as JSON."""
+        if record.exc_info:
+            record = self.public_record(record)
         # Build base log entry
         log_entry: dict[str, Any] = {
             "timestamp": self.formatTime(record, self.datefmt),
@@ -84,9 +137,15 @@ class JSONLogFormatter(logging.Formatter):
             "message": record.getMessage(),
         }
 
-        # Add exception info if present
+        # Add exception info if present. A record from log_public_error or
+        # public_record has only the formatted text.
         if record.exc_info:
-            log_entry["exception"] = self.formatException(record.exc_info)
+            # public_record checked it: it has no validation error.
+            log_entry["exception"] = logging.Formatter.formatException(
+                self, record.exc_info
+            )
+        elif record.exc_text:
+            log_entry["exception"] = record.exc_text
 
         # Add stack info if present
         if record.stack_info:

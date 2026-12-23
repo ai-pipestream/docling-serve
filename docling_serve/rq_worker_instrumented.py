@@ -6,6 +6,7 @@ from pathlib import Path
 
 from opentelemetry import metrics, trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
+from rq.exceptions import DeserializationError
 
 from docling_jobkit.convert.manager import (
     DoclingConverterManagerConfig,
@@ -13,7 +14,11 @@ from docling_jobkit.convert.manager import (
 from docling_jobkit.orchestrators.rq.orchestrator import RQOrchestratorConfig
 from docling_jobkit.orchestrators.rq.worker import CustomRQWorker
 
-from docling_serve.rq_instrumentation import extract_trace_context
+from docling_serve.public_errors import log_public_error, public_error_text
+from docling_serve.rq_instrumentation import (
+    extract_trace_context,
+    record_public_exception,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +89,8 @@ class InstrumentedRQWorker(CustomRQWorker):
             span_name,
             context=parent_context,
             kind=SpanKind.CONSUMER,
+            record_exception=False,
+            set_status_on_exception=False,
         ) as span:
             try:
                 # Add job attributes to span
@@ -128,7 +135,41 @@ class InstrumentedRQWorker(CustomRQWorker):
 
             except Exception as e:
                 # Record exception and mark span as failed
-                logger.error(f"Job {job.id} failed: {e}", exc_info=True)
-                span.record_exception(e)
-                span.set_status(Status(StatusCode.ERROR, str(e)))
+                log_public_error(
+                    logger, f"Job {job.id} failed: {public_error_text(e)}", e
+                )
+                record_public_exception(span, e)
                 raise
+
+    def handle_exception(self, job, *exc_info):
+        """Log a failed job without the request values of its task.
+
+        RQ logs the raw traceback, which quotes the input a validation error
+        rejected. It also adds the job arguments to the record, and the JSON
+        formatter prints them: they hold the task with its sources, targets
+        and callbacks.
+        """
+        try:
+            func_name = job.func_name
+        except DeserializationError:
+            func_name = "<DeserializationError>"
+        try:
+            log_public_error(
+                self.log,
+                f"Worker {self.name}: job {job.id}: exception raised while "
+                f"executing ({func_name})",
+                exc_info[1],
+                extra={"queue": job.origin, "job_id": job.id},
+            )
+        except Exception:
+            # RQ marks the job as failed after this method returns.
+            self.log.error(
+                "Worker %s: job %s: the exception could not be logged",
+                self.name,
+                job.id,
+            )
+        for handler in self._exc_handlers:
+            # As in RQ: a handler stops the next ones with a false value, not None.
+            fallthrough = handler(job, *exc_info)
+            if fallthrough is not None and not fallthrough:
+                break

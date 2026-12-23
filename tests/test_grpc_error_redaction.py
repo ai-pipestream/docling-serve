@@ -7,12 +7,13 @@ callback and VLM API configs can hold passwords, tokens and headers.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 
 import grpc
 import pytest
 from fastapi import HTTPException
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from docling.models.inference_engines.vlm.base import VlmEngineType
 from docling_jobkit.datamodel.task import Task
@@ -31,13 +32,27 @@ from docling_serve.grpc.gen.ai.docling.serve.v1 import (
 from docling_serve.grpc.mapping import _to_vlm_model_spec, to_convert_options
 from docling_serve.grpc.server import DoclingServeGrpcService, PublicErrorInterceptor
 from docling_serve.grpc.streaming import DoclingStreamingGrpcService
+from docling_serve.logging_config import ColoredLogFormatter, JSONLogFormatter
 from docling_serve.policy import build_service_policy, validate_extract_request
-from docling_serve.public_errors import build_public_http_detail, public_traceback
-from docling_serve.settings import AsyncEngine, DoclingServeSettings
+from docling_serve.public_errors import (
+    build_public_http_detail,
+    public_error_text,
+    public_traceback,
+)
+from docling_serve.settings import (
+    AsyncEngine,
+    DoclingServeSettings,
+    docling_serve_settings,
+)
+from tests.test_grpc_public_error_text import (
+    SECRET,
+    WITHHELD,
+    _log_text,
+    _validation_error,
+)
 
 pytestmark = pytest.mark.unit
 
-SECRET = "hunter2-SECRET"
 BAD_URL = f"http://user:{SECRET}@bad host/x"
 GOOD_SOURCE = pb.Source(http=pb.HttpSource(url="https://example.com/a.pdf"))
 DRIVE_CREDENTIALS = pb.GoogleDriveCredentials(
@@ -132,11 +147,6 @@ def _rejection(method, request, orchestrator=None) -> grpc.aio.AioRpcError:
     return asyncio.run(_call(send, orchestrator))
 
 
-def _log_text(caplog) -> str:
-    formatter = logging.Formatter()
-    return "\n".join(formatter.format(record) for record in caplog.records)
-
-
 def _requests(**parts):
     return {
         "ExtractSourceAsync": svc.ExtractSourceAsyncRequest(
@@ -201,16 +211,6 @@ def test_rejected_stream_hides_input(parts, caplog):
     assert SECRET not in _log_text(caplog)
 
 
-class _Model(BaseModel):
-    count: int
-
-
-def _validation_error() -> ValidationError:
-    with pytest.raises(ValidationError) as info:
-        _Model.model_validate({"count": SECRET})
-    return info.value
-
-
 class _FailingOrchestrator(_FakeOrchestrator):
     async def enqueue(self, **kwargs):
         try:
@@ -226,8 +226,10 @@ def test_unhandled_validation_error_is_logged_without_input(caplog):
     assert error.code() == grpc.StatusCode.INTERNAL
     text = _log_text(caplog)
     assert SECRET not in text
-    # Still enough to debug: both errors, the field and the raising frame.
-    assert "RuntimeError: enqueue failed" in text
+    # Still enough to debug: both errors, the field and the raising frame. The
+    # text of the wrapping error is withheld; its source line has the literal.
+    assert f"RuntimeError: {WITHHELD}" in text
+    assert 'raise RuntimeError("enqueue failed") from exc' in text
     assert "count" in text
     assert "in enqueue" in text
 
@@ -245,18 +247,35 @@ def test_unhandled_stream_error_is_logged_without_input(caplog):
     error = asyncio.run(_call(send, _FailingOrchestrator()))
     assert error.code() == grpc.StatusCode.INTERNAL
     assert SECRET not in _log_text(caplog)
-    assert "RuntimeError: enqueue failed" in _log_text(caplog)
+    assert f"RuntimeError: {WITHHELD}" in _log_text(caplog)
+    assert 'raise RuntimeError("enqueue failed") from exc' in _log_text(caplog)
 
 
-def test_traceback_keeps_notes_and_grouped_errors_without_input():
+def test_traceback_keeps_grouped_errors_without_input():
+    """Text and notes can copy the input, so only the validation error has text."""
     error = _validation_error()
-    error.add_note("while reading page 3")
-    text = public_traceback(ExceptionGroup("batch failed", [error, KeyError("k")]))
+    error.add_note(f"while reading {SECRET}")
+    try:
+        raise KeyError(SECRET)
+    except KeyError as member:
+        group = ExceptionGroup(f"batch failed for {SECRET}", [error, member])
+    text = public_traceback(group)
     assert SECRET not in text
-    assert "batch failed" in text
-    assert "count" in text
-    assert "while reading page 3" in text
-    assert "KeyError: 'k'" in text
+    assert f"ExceptionGroup: {WITHHELD}" in text
+    assert "Group member 1:" in text
+    assert "1 validation error for _Model\ncount\n" in text
+    assert "<notes withheld: linked to a validation error>" in text
+    assert "Group member 2:\nTraceback (most recent call last):\n  File" in text
+    assert f"KeyError: {WITHHELD}" in text
+
+
+def test_traceback_without_a_validation_error_is_unchanged():
+    error = KeyError("k")
+    error.add_note("while reading page 3")
+    text = public_traceback(ExceptionGroup("batch failed", [error]))
+    assert "ExceptionGroup: batch failed (1 sub-exception)" in text
+    assert "KeyError: 'k'\nwhile reading page 3" in text
+    assert public_error_text(RuntimeError(f"queue {SECRET}")) == f"queue {SECRET}"
 
 
 @pytest.mark.parametrize(
@@ -348,3 +367,41 @@ def test_unknown_engine_type_is_rejected(config):
     message.engine_options.engine_type = 0
     mapped = getattr(to_convert_options(options), config)
     assert mapped.engine_options.engine_type == VlmEngineType.TRANSFORMERS
+
+
+class _CopyingOrchestrator(_FakeOrchestrator):
+    async def enqueue(self, **kwargs):
+        try:
+            raise _validation_error()
+        except ValidationError as exc:
+            raise RuntimeError(f"enqueue failed: {exc}") from exc
+
+
+def test_unhandled_copy_is_hidden_from_debug_detail_and_log(caplog, monkeypatch):
+    monkeypatch.setattr(docling_serve_settings, "debug_error_details", True)
+    error = _rejection(
+        "ConvertSource", _requests()["ConvertSource"], _CopyingOrchestrator()
+    )
+    assert error.code() == grpc.StatusCode.INTERNAL
+    assert error.details() == WITHHELD
+    assert SECRET not in _log_text(caplog)
+    assert f"RuntimeError: {WITHHELD}" in _log_text(caplog)
+    assert "1 validation error for _Model" in _log_text(caplog)
+
+
+def test_unhandled_error_log_has_the_exception_field(caplog):
+    """The JSON log keeps a separate ``exception`` field; the text log prints once."""
+    _rejection("ConvertSource", _requests()["ConvertSource"], _FailingOrchestrator())
+    (record,) = [r for r in caplog.records if r.name == "docling_serve.grpc.server"]
+    entry = json.loads(JSONLogFormatter().format(record))
+    assert SECRET not in json.dumps(entry)
+    assert entry["message"] == (
+        "Unhandled error in /ai.docling.serve.v1.DoclingServeService/ConvertSource"
+    )
+    assert f"RuntimeError: {WITHHELD}" in entry["exception"]
+    assert "count" in entry["exception"]
+    assert "in enqueue" in entry["exception"]
+    for formatter in (logging.Formatter(), ColoredLogFormatter("%(message)s")):
+        text = formatter.format(record)
+        assert SECRET not in text
+        assert text.count(f"RuntimeError: {WITHHELD}") == 1

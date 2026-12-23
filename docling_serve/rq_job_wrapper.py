@@ -15,7 +15,11 @@ from docling_jobkit.datamodel.task import Task, validate_task
 from docling_jobkit.orchestrators.rq.orchestrator import RQOrchestratorConfig
 from docling_jobkit.orchestrators.rq.worker import _run_docling_task
 
-from docling_serve.rq_instrumentation import extract_trace_context
+from docling_serve.public_errors import log_public_error, public_error_text
+from docling_serve.rq_instrumentation import (
+    extract_trace_context,
+    record_public_exception,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +58,8 @@ def instrumented_docling_task(
         "rq.job.docling_task",
         context=parent_context,
         kind=SpanKind.CONSUMER,
+        record_exception=False,
+        set_status_on_exception=False,
     ) as span:
         try:
             # Add job attributes
@@ -80,7 +86,9 @@ def instrumented_docling_task(
 
             @contextmanager
             def phase_cm(name: str):
-                with tracer.start_as_current_span(name) as phase_span:
+                with tracer.start_as_current_span(
+                    name, record_exception=False, set_status_on_exception=False
+                ) as phase_span:
                     if name == "convert_documents":
                         phase_span.set_attribute(
                             "num_sources", phase_state["num_sources"]
@@ -90,7 +98,11 @@ def instrumented_docling_task(
                         )
                     elif name == "process_results":
                         phase_span.set_attribute("task_type", str(task.task_type.value))
-                    yield
+                    try:
+                        yield
+                    except Exception as phase_exc:
+                        record_public_exception(phase_span, phase_exc)
+                        raise
 
             def on_source_prepared(
                 idx: int,
@@ -148,9 +160,11 @@ def instrumented_docling_task(
                         f"{s['type']}={s.get('name') or s.get('filename') or s.get('url', 'unknown')}"
                         for s in source_info
                     )
-                logger.error(
-                    f"Docling task {task_id} failed: {exc}. Sources: {source_context}",
-                    exc_info=True,
+                log_public_error(
+                    logger,
+                    f"Docling task {task_id} failed: {public_error_text(exc)}. "
+                    f"Sources: {source_context}",
+                    exc,
                 )
 
             result_key = _run_docling_task(
@@ -172,6 +186,5 @@ def instrumented_docling_task(
             return result_key
 
         except Exception as e:
-            span.record_exception(e)
-            span.set_status(Status(StatusCode.ERROR, str(e)))
+            record_public_exception(span, e)
             raise

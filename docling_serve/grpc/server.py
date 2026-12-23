@@ -52,8 +52,8 @@ from docling_serve.policy import (
 )
 from docling_serve.public_errors import (
     build_public_http_detail,
+    log_public_error,
     public_error_text,
-    public_traceback,
 )
 from docling_serve.settings import (
     AsyncEngine,
@@ -1075,7 +1075,7 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
 
 
 def _log_unhandled(method: str, exc: Exception) -> None:
-    _log.error("Unhandled error in %s\n%s", method, public_traceback(exc))
+    log_public_error(_log, f"Unhandled error in {method}", exc)
 
 
 class PublicErrorInterceptor(grpc.aio.ServerInterceptor):
