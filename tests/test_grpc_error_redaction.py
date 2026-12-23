@@ -46,6 +46,7 @@ from docling_serve.public_errors import (
     has_validation_error,
     log_public_error,
     public_error_text,
+    public_exception_details,
     public_traceback,
 )
 from docling_serve.settings import (
@@ -549,6 +550,38 @@ class _NoteSequence(Sequence):
         return len(self._notes)
 
 
+def _raise_validation_error(self):
+    raise _validation_error()
+
+
+class _NotesRaiseError(Exception):
+    __notes__ = property(_raise_validation_error)
+
+
+class _CauseRaisesError(Exception):
+    __cause__ = property(_raise_validation_error)
+
+
+class _CausePropertyError(Exception):
+    __cause__ = property(lambda self: _validation_error())
+
+
+class _ContextPropertyError(Exception):
+    __context__ = property(lambda self: _validation_error())
+
+
+class _MembersPropertyError(ExceptionGroup):
+    exceptions = property(lambda self: (_validation_error(),))
+
+
+class _HiddenAttributesError(_DetailError):
+    __dict__ = property(lambda self: {})
+
+
+class _NoAttributesError(Exception):
+    __dict__ = property(lambda self: None)
+
+
 class _FalseIterator:
     """An iterator that is false in a condition although it has items."""
 
@@ -612,6 +645,10 @@ def _holders():
     yield (
         "attributes_that_look_empty",
         _assigned(_DetailError("failed"), "__dict__", _EmptyLookingDict(detail=error)),
+    )
+    yield (
+        "attributes_hidden_by_a_property",
+        _assigned(_HiddenAttributesError("failed"), "detail", error),
     )
     yield "class_notes", _ClassNotesError("failed")
     yield "os_error_strerror", _assigned(OSError(5, "failed"), "strerror", error)
@@ -799,6 +836,32 @@ def test_endless_keys_of_a_mapping_proxy_stop_at_the_limit():
 
     error = RuntimeError(MappingProxyType(_EndlessKeys()))
     assert public_error_text(error) == WITHHELD
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(_NotesRaiseError("failed"), id="notes_raise"),
+        pytest.param(_CauseRaisesError("failed"), id="cause_raises"),
+        pytest.param(_CausePropertyError("failed"), id="cause"),
+        pytest.param(_ContextPropertyError("failed"), id="context"),
+        pytest.param(_MembersPropertyError("failed", [KeyError()]), id="members"),
+    ],
+)
+def test_validation_error_from_a_property_is_withheld(error):
+    """The interpreter prints what these return, and an error that they raise."""
+    text, stacktrace = public_exception_details(error)
+    assert text == WITHHELD
+    assert SECRET not in stacktrace
+    record = logging.LogRecord(
+        "test", logging.ERROR, __file__, 1, "failed", (), (type(error), error, None)
+    )
+    for formatter in (JSONLogFormatter(), ColoredLogFormatter("%(message)s")):
+        assert SECRET not in formatter.format(record)
+
+
+def test_error_without_attributes_keeps_its_text():
+    assert public_error_text(_NoAttributesError("disk full")) == "disk full"
 
 
 def test_error_whose_notes_cannot_be_read_keeps_its_text():

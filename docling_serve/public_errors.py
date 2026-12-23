@@ -30,6 +30,7 @@ _LEAF_TYPES = frozenset({str, int, float, bool, bytes, type(None)})
 _EXC_ARGS = vars(BaseException)["args"].__get__
 _EXC_CAUSE = vars(BaseException)["__cause__"].__get__
 _EXC_CONTEXT = vars(BaseException)["__context__"].__get__
+_EXC_DICT = vars(BaseException)["__dict__"].__get__
 _EXC_TRACEBACK = vars(BaseException)["__traceback__"].__get__
 _EXC_SUPPRESS = vars(BaseException)["__suppress_context__"].__get__
 _GROUP_EXCEPTIONS = vars(BaseExceptionGroup)["exceptions"].__get__
@@ -150,28 +151,46 @@ _BUILTIN_FIELDS: dict[type, tuple[Callable[[object], object], ...]] = {
 }
 
 
+def _as_printed(exc: BaseException, name: str) -> object:
+    """Read an attribute as the interpreter does to print ``exc``.
+
+    A class can define it, also as a property. The interpreter prints an error
+    that the property raises, so that error is returned.
+    """
+    try:
+        return getattr(exc, name, None)
+    except Exception as error:
+        return error
+
+
 def _held_by_exception(value: BaseException) -> Iterable[object]:
-    attributes = vars(value)
+    cls = type(value)
+    attributes = _EXC_DICT(value)
+    notes = _as_printed(value, "__notes__")
     held: list[object] = [
         _EXC_ARGS(value) or None,
         _EXC_CAUSE(value),
         _EXC_CONTEXT(value),
         # A subclass of dict can say that it is empty.
         attributes if dict.__len__(attributes) else None,
+        notes,
     ]
-    for cls in type(value).__mro__:
-        fields = _BUILTIN_FIELDS.get(cls)
-        for read in _fields_of(cls) if fields is None else fields:
+    if cls.__cause__ is not BaseException.__cause__:
+        held.append(_as_printed(value, "__cause__"))
+    if cls.__context__ is not BaseException.__context__:
+        held.append(_as_printed(value, "__context__"))
+    if (
+        isinstance(value, BaseExceptionGroup)
+        and type(value).exceptions is not BaseExceptionGroup.exceptions
+    ):
+        held.append(_as_printed(value, "exceptions"))
+    for base in cls.__mro__:
+        fields = _BUILTIN_FIELDS.get(base)
+        for read in _fields_of(base) if fields is None else fields:
             try:
                 held.append(read(value))
             except AttributeError:
                 continue  # A slot without a value.
-    try:
-        # A class can define it, so it is not always in the attributes.
-        notes = getattr(value, "__notes__", None)
-    except Exception:
-        notes = None  # _notes prints a fixed text for these.
-    held.append(notes)
     items = (item for item in held if item is not None)
     if type(notes) in (list, tuple) or isinstance(notes, str | bytes):
         return items
