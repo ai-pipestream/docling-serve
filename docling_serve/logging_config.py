@@ -140,7 +140,10 @@ class JSONLogFormatter(PublicExceptionFormatter):
         # Add exception info if present. A record from log_public_error or
         # public_record has only the formatted text.
         if record.exc_info:
-            log_entry["exception"] = super().formatException(record.exc_info)
+            # public_record checked it: it has no validation error.
+            log_entry["exception"] = logging.Formatter.formatException(
+                self, record.exc_info
+            )
         elif record.exc_text:
             log_entry["exception"] = record.exc_text
 

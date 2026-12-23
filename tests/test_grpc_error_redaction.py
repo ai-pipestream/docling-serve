@@ -21,6 +21,7 @@ from pydantic import BaseModel, ValidationError
 from docling.models.inference_engines.vlm.base import VlmEngineType
 from docling_jobkit.datamodel.task import Task
 
+from docling_serve import logging_config
 from docling_serve.grpc.extraction_mapping import (
     extract_sources_request_from_proto,
     json_object_to_proto,
@@ -39,6 +40,7 @@ from docling_serve.logging_config import ColoredLogFormatter, JSONLogFormatter
 from docling_serve.policy import build_service_policy, validate_extract_request
 from docling_serve.public_errors import (
     build_public_http_detail,
+    has_validation_error,
     log_public_error,
     public_error_text,
     public_traceback,
@@ -481,6 +483,42 @@ class _YieldingDeque(deque):
         yield self._item
 
 
+class _HidingSet(set):
+    def __iter__(self):
+        return iter(["safe"])
+
+
+class _HidingFrozenset(frozenset):
+    def __iter__(self):
+        return iter(["safe"])
+
+
+class _HidingDeque(deque):
+    def __iter__(self):
+        return iter(["safe"])
+
+
+class _FalseIterator:
+    """An iterator that is false in a condition although it has items."""
+
+    def __init__(self, items):
+        self._items = iter(items)
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self._items)
+
+    def __bool__(self):
+        return False
+
+
+class _FalseIteratorDeque(deque):
+    def __iter__(self):
+        return _FalseIterator(deque.__iter__(self))
+
+
 class _HidingOSError(OSError):
     filename = "safe"
     filename2 = "safe2"
@@ -510,12 +548,16 @@ def _holders():
     yield "set_yielding_error", RuntimeError(_YieldingSet(error))
     yield "frozenset_yielding_error", RuntimeError(_YieldingFrozenset(error))
     yield "deque_yielding_error", RuntimeError(_YieldingDeque(error))
+    yield "deque_with_false_iterator", RuntimeError(_FalseIteratorDeque([error]))
     yield "user_list", RuntimeError(UserList([error]))
     yield "user_dict", RuntimeError(UserDict(a=error))
     yield "chain_map", RuntimeError(ChainMap({}, {"a": error}))
     yield "mapping_proxy", RuntimeError(MappingProxyType({"a": error}))
     yield "http_detail", HTTPException(status_code=500, detail=error)  # type: ignore[arg-type]
     yield "os_error_filename", OSError(5, "failed", error)
+    os_error = OSError(5, "failed")
+    os_error.strerror = error  # type: ignore[assignment]
+    yield "os_error_strerror", os_error
     yield "os_error_overridden_filename", _HidingOSError(5, "failed", error)
     yield "os_error_overridden_filename2", _HidingOSError(5, "failed", "a", None, error)
     yield "group_member", ExceptionGroup("batch", [RuntimeError(error)])
@@ -535,6 +577,18 @@ def test_validation_error_in_an_argument_is_withheld(error, caplog):
     )
     for formatter in (JSONLogFormatter(), ColoredLogFormatter("%(message)s")):
         assert SECRET not in formatter.format(record)
+
+
+@pytest.mark.parametrize("holder", [_HidingSet, _HidingFrozenset, _HidingDeque])
+def test_validation_error_hidden_by_an_iterator_is_withheld(holder):
+    """Python 3.13 prints the stored items of a set, 3.12 the iterated ones.
+
+    The stored ones count on every version, so this has no check that ``str``
+    shows the input.
+    """
+    error = RuntimeError(holder([_validation_error()]))
+    assert public_error_text(error) == WITHHELD
+    assert SECRET not in public_traceback(error)
 
 
 def _noted(note):
@@ -624,6 +678,38 @@ def test_unbounded_container_walk_stops_and_withholds():
             return [_GrowingUserList()]
 
     assert public_error_text(RuntimeError(_GrowingUserList())) == WITHHELD
+
+
+@pytest.mark.parametrize("base", [set, frozenset, deque])
+def test_endless_iterator_stops_and_withholds(base):
+    """The limit must count the items as they are read, not after the last."""
+
+    class _WalkDidNotStop(BaseException):
+        pass
+
+    class _Endless(base):
+        def __iter__(self):
+            yield from range(200_000)
+            raise _WalkDidNotStop("walk read past its limit")
+
+    assert public_error_text(RuntimeError(_Endless([1]))) == WITHHELD
+
+
+def test_plain_error_of_a_json_record_is_checked_once(monkeypatch):
+    checks = []
+
+    def counted(exc):
+        checks.append(exc)
+        return has_validation_error(exc)
+
+    monkeypatch.setattr(logging_config, "has_validation_error", counted)
+    error = RuntimeError("queue down")
+    record = logging.LogRecord(
+        "name", logging.ERROR, "path", 1, "failed", (), (RuntimeError, error, None)
+    )
+    entry = json.loads(JSONLogFormatter().format(record))
+    assert entry["exception"] == "RuntimeError: queue down"
+    assert checks == [error]
 
 
 def test_response_validation_error_of_fastapi_is_withheld():

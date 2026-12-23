@@ -2,6 +2,7 @@ import logging
 import traceback
 from collections import ChainMap, UserDict, UserList, deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from itertools import chain, islice
 from types import MappingProxyType
 from urllib.parse import quote
 
@@ -32,6 +33,7 @@ _EXC_SUPPRESS = vars(BaseException)["__suppress_context__"].__get__
 _GROUP_EXCEPTIONS = vars(BaseExceptionGroup)["exceptions"].__get__
 _OS_FILENAME = vars(OSError)["filename"].__get__
 _OS_FILENAME2 = vars(OSError)["filename2"].__get__
+_OS_STRERROR = vars(OSError)["strerror"].__get__
 
 
 def public_error_text(exc: BaseException) -> str:
@@ -110,9 +112,9 @@ def has_validation_error(exc: BaseException) -> bool:
             obj_id = id(current)
             if obj_id not in seen:
                 seen[obj_id] = current
-                held = _held_by(current)
-                if held:
-                    pending.extend(held)
+                # An iterator can be endless. One item over the limit is
+                # enough to reach it.
+                pending.extend(islice(_held_by(current), _MAX_WALK_STEPS + 1))
     except Exception:
         return True
     return False
@@ -141,6 +143,9 @@ def _held_by_exception(value: BaseException) -> list[object]:
         fn2 = _OS_FILENAME2(value)
         if fn2 is not None:
             held.append(fn2)
+        strerror = _OS_STRERROR(value)
+        if strerror is not None:
+            held.append(strerror)
     return held
 
 
@@ -148,9 +153,10 @@ def _held_by(value: object) -> Iterable[object]:
     """Return what an error or a container holds; nothing for another object.
 
     Built-in exception slots, ``list``, ``tuple`` and ``dict`` are read from
-    their underlying storage, matching CPython's formatting; ``set``,
-    ``frozenset`` and ``deque`` are iterated via ``iter()`` because CPython's
-    ``repr`` calls their iterator.
+    their underlying storage, matching CPython's formatting. A subclass of
+    ``set``, ``frozenset`` or ``deque`` can have its own iterator. Python 3.12
+    prints a set from that iterator, and 3.13 prints what is stored, so both
+    are returned.
     """
     if isinstance(value, BaseException):
         return _held_by_exception(value)
@@ -160,8 +166,12 @@ def _held_by(value: object) -> Iterable[object]:
         return list.__iter__(value)
     if isinstance(value, tuple):
         return tuple.__iter__(value)
-    if isinstance(value, set | frozenset | deque):
-        return iter(value)
+    if isinstance(value, set):
+        return chain(set.__iter__(value), _own_items(value, set))
+    if isinstance(value, frozenset):
+        return chain(frozenset.__iter__(value), _own_items(value, frozenset))
+    if isinstance(value, deque):
+        return chain(deque.__iter__(value), _own_items(value, deque))
     if isinstance(value, MappingProxyType):
         return [*value.keys(), *value.values()]
     if isinstance(value, UserDict | UserList):
@@ -169,6 +179,13 @@ def _held_by(value: object) -> Iterable[object]:
     if isinstance(value, ChainMap):
         return value.maps
     return ()
+
+
+def _own_items(
+    value: Iterable[object], base: type[Iterable[object]]
+) -> Iterable[object]:
+    """Return the items from the iterator of a subclass that replaced it."""
+    return () if type(value).__iter__ is base.__iter__ else iter(value)
 
 
 def _members(group: BaseExceptionGroup) -> tuple[BaseException, ...]:
