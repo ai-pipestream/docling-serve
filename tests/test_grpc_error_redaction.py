@@ -7,9 +7,12 @@ callback and VLM API configs can hold passwords, tokens and headers.
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import logging
+import weakref
 from collections import ChainMap, UserDict, UserList, deque
+from collections.abc import Sequence
 from types import MappingProxyType
 
 import grpc
@@ -525,6 +528,27 @@ def _assigned(error, name, value):
     return error
 
 
+class _EmptyLookingDict(dict):
+    def __len__(self):
+        return 0
+
+
+class _DetailError(Exception):
+    def __str__(self):
+        return str(self.detail)
+
+
+class _NoteSequence(Sequence):
+    def __init__(self, *notes):
+        self._notes = notes
+
+    def __getitem__(self, index):
+        return self._notes[index]
+
+    def __len__(self):
+        return len(self._notes)
+
+
 class _FalseIterator:
     """An iterator that is false in a condition although it has items."""
 
@@ -572,8 +596,6 @@ def _holders():
     yield "overridden_args", _OwnArgs(error)
     yield "list_hiding_its_items", RuntimeError(_HidingList([error]))
     yield "tuple_hiding_its_items", RuntimeError(_HidingTuple([error]))
-    yield "set_yielding_error", RuntimeError(_YieldingSet(error))
-    yield "frozenset_yielding_error", RuntimeError(_YieldingFrozenset(error))
     yield "deque_yielding_error", RuntimeError(_YieldingDeque(error))
     yield "deque_with_false_iterator", RuntimeError(_FalseIteratorDeque([error]))
     yield "user_list", RuntimeError(UserList([error]))
@@ -587,6 +609,10 @@ def _holders():
         RuntimeError(MappingProxyType(_HidingDict({"a": error}))),
     )
     yield "slot", _assigned(_SlotError("failed"), "detail", error)
+    yield (
+        "attributes_that_look_empty",
+        _assigned(_DetailError("failed"), "__dict__", _EmptyLookingDict(detail=error)),
+    )
     yield "class_notes", _ClassNotesError("failed")
     yield "os_error_strerror", _assigned(OSError(5, "failed"), "strerror", error)
     yield "os_error_errno", _assigned(OSError(5, "failed"), "errno", error)
@@ -616,14 +642,23 @@ def test_validation_error_in_an_argument_is_withheld(error, caplog):
         assert SECRET not in formatter.format(record)
 
 
-@pytest.mark.parametrize("holder", [_HidingSet, _HidingFrozenset, _HidingDeque])
-def test_validation_error_hidden_by_an_iterator_is_withheld(holder):
+@pytest.mark.parametrize(
+    "holder",
+    [
+        pytest.param(_HidingSet([_validation_error()]), id="set_stored"),
+        pytest.param(_HidingFrozenset([_validation_error()]), id="frozenset_stored"),
+        pytest.param(_HidingDeque([_validation_error()]), id="deque_stored"),
+        pytest.param(_YieldingSet(_validation_error()), id="set_iterated"),
+        pytest.param(_YieldingFrozenset(_validation_error()), id="frozenset_iterated"),
+    ],
+)
+def test_validation_error_stored_or_iterated_is_withheld(holder):
     """Python 3.13 prints the stored items of a set, 3.12 the iterated ones.
 
-    The stored ones count on every version, so this has no check that ``str``
-    shows the input.
+    Both count on every version, so this has no check that ``str`` shows the
+    input.
     """
-    error = RuntimeError(holder([_validation_error()]))
+    error = RuntimeError(holder)
     assert public_error_text(error) == WITHHELD
     assert SECRET not in public_traceback(error)
 
@@ -638,6 +673,7 @@ def _noted(note):
     "note",
     [
         pytest.param([_validation_error()], id="item"),
+        pytest.param(_NoteSequence(_validation_error()), id="custom_sequence"),
         pytest.param(_validation_error(), id="not_a_list"),
         pytest.param([{"a": _validation_error()}], id="in_a_dict"),
     ],
@@ -763,6 +799,23 @@ def test_endless_keys_of_a_mapping_proxy_stop_at_the_limit():
 
     error = RuntimeError(MappingProxyType(_EndlessKeys()))
     assert public_error_text(error) == WITHHELD
+
+
+def test_error_whose_notes_cannot_be_read_keeps_its_text():
+    class _NotesFail(Exception):
+        def __getattr__(self, name):
+            raise KeyError(name)
+
+    assert public_error_text(_NotesFail("disk full")) == "disk full"
+
+
+def test_error_class_is_not_kept_after_the_check():
+    error_class = type("_ForOneError", (Exception,), {"__slots__": ("detail",)})
+    assert public_error_text(error_class("disk full")) == "disk full"
+    kept = weakref.ref(error_class)
+    del error_class
+    gc.collect()
+    assert kept() is None
 
 
 def test_object_of_an_attribute_error_is_not_searched():

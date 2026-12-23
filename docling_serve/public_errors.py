@@ -1,4 +1,4 @@
-import functools
+import builtins
 import gc
 import logging
 import traceback
@@ -120,9 +120,8 @@ def has_validation_error(exc: BaseException) -> bool:
     return False
 
 
-@functools.lru_cache(maxsize=256)
-def _stored_fields(cls: type) -> tuple[Callable[[object], object], ...]:
-    """Return readers for the C fields and ``__slots__`` of an exception class.
+def _fields_of(cls: type) -> tuple[Callable[[object], object], ...]:
+    """Return readers for the C fields and ``__slots__`` that ``cls`` itself adds.
 
     Examples are ``OSError.strerror``, ``SyntaxError.msg`` and
     ``UnicodeError.reason``. They are in neither ``args`` nor ``__dict__``.
@@ -130,29 +129,54 @@ def _stored_fields(cls: type) -> tuple[Callable[[object], object], ...]:
     """
     return tuple(
         field.__get__
-        for base in cls.__mro__
-        if base is not BaseException  # Its fields are read by name.
-        for field in vars(base).values()
+        for field in vars(cls).values()
         if isinstance(field, MemberDescriptorType)
-        and not (base is AttributeError and field.__name__ == "obj")
+        and not (cls is AttributeError and field.__name__ == "obj")
     )
 
 
-def _held_by_exception(value: BaseException) -> list[object]:
+# Only the built-in classes: a library can make a class for each error, and a
+# reader keeps its class in memory.
+_BUILTIN_FIELDS: dict[type, tuple[Callable[[object], object], ...]] = {
+    object: (),
+    BaseException: (),  # Its fields are read by name.
+    **{
+        cls: _fields_of(cls)
+        for cls in vars(builtins).values()
+        if isinstance(cls, type)
+        and issubclass(cls, BaseException)
+        and cls is not BaseException
+    },
+}
+
+
+def _held_by_exception(value: BaseException) -> Iterable[object]:
+    attributes = vars(value)
     held: list[object] = [
         _EXC_ARGS(value) or None,
         _EXC_CAUSE(value),
         _EXC_CONTEXT(value),
-        vars(value) or None,
-        # Read as _notes and the interpreter do: a class can define it.
-        getattr(value, "__notes__", None),
+        # A subclass of dict can say that it is empty.
+        attributes if dict.__len__(attributes) else None,
     ]
-    for read in _stored_fields(type(value)):
-        try:
-            held.append(read(value))
-        except AttributeError:
-            continue  # A slot without a value.
-    return [item for item in held if item is not None]
+    for cls in type(value).__mro__:
+        fields = _BUILTIN_FIELDS.get(cls)
+        for read in _fields_of(cls) if fields is None else fields:
+            try:
+                held.append(read(value))
+            except AttributeError:
+                continue  # A slot without a value.
+    try:
+        # A class can define it, so it is not always in the attributes.
+        notes = getattr(value, "__notes__", None)
+    except Exception:
+        notes = None  # _notes prints a fixed text for these.
+    held.append(notes)
+    items = (item for item in held if item is not None)
+    if type(notes) in (list, tuple) or isinstance(notes, str | bytes):
+        return items
+    # Notes in any other sequence are printed from its iterator.
+    return chain(items, notes) if isinstance(notes, Sequence) else items
 
 
 def _held_by(value: object) -> Iterable[object]:
