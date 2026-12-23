@@ -57,6 +57,7 @@ from docling_jobkit.convert.extraction_manager import (
     DocumentExtractionManagerConfig,
 )
 
+from docling_serve.public_errors import public_error_text
 from docling_serve.settings import DoclingServeSettings
 
 
@@ -1025,7 +1026,8 @@ def validate_extract_request(
             )
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=public_error_text(exc),
         ) from exc
     validate_source_target_pairing(request.sources, request.target, policy)
 

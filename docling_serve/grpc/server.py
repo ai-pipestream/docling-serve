@@ -50,7 +50,11 @@ from docling_serve.policy import (
     validate_extract_request,
     validate_server_identity,
 )
-from docling_serve.public_errors import build_public_http_detail
+from docling_serve.public_errors import (
+    build_public_http_detail,
+    public_error_text,
+    public_traceback,
+)
 from docling_serve.settings import (
     AsyncEngine,
     DoclingServeSettings,
@@ -175,7 +179,7 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         try:
             sources = to_task_sources(request_sources)
         except ValueError as exc:
-            raise RequestRejected(str(exc)) from exc
+            raise RequestRejected(public_error_text(exc)) from exc
         if not sources:
             raise RequestRejected("At least one source is required.")
         return sources
@@ -190,11 +194,14 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         try:
             return to_convert_options(proto_options)
         except ValueError as exc:
-            raise RequestRejected(str(exc)) from exc
+            raise RequestRejected(public_error_text(exc)) from exc
 
     def _parse_target(self, request_body):
         if request_body.HasField("target"):
-            return to_task_target(request_body.target)
+            try:
+                return to_task_target(request_body.target)
+            except ValueError as exc:
+                raise RequestRejected(public_error_text(exc)) from exc
         return resolve_default_target(self._policy)
 
     @staticmethod
@@ -203,7 +210,7 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         try:
             return to_callbacks(proto_callbacks)
         except ValueError as exc:
-            raise RequestRejected(str(exc)) from exc
+            raise RequestRejected(public_error_text(exc)) from exc
 
     def _enforce_policy(
         self,
@@ -250,7 +257,7 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
                 options_proto, pdf_backend=options.pdf_backend
             )
         except ValueError as exc:
-            raise RequestRejected(str(exc)) from exc
+            raise RequestRejected(public_error_text(exc)) from exc
         return _PreparedRequest(
             sources=sources,
             options=options,
@@ -293,7 +300,7 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
                 options_proto, pdf_backend=options.pdf_backend
             )
         except ValueError as exc:
-            raise RequestRejected(str(exc)) from exc
+            raise RequestRejected(public_error_text(exc)) from exc
         return _PreparedRequest(
             sources=sources,
             options=options,
@@ -624,7 +631,9 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
                 else None
             )
         except ValueError as exc:
-            await self._abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+            await self._abort(
+                context, grpc.StatusCode.INVALID_ARGUMENT, public_error_text(exc)
+            )
             return empty
 
         try:
@@ -667,7 +676,9 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
                 options_proto, pdf_backend=batch.options.pdf_backend
             )
         except ValueError as exc:
-            await self._abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+            await self._abort(
+                context, grpc.StatusCode.INVALID_ARGUMENT, public_error_text(exc)
+            )
             return empty
 
         enqueue_kwargs: dict = {
@@ -872,7 +883,7 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
         try:
             extract_request = extract_sources_request_from_proto(body)
         except ValueError as exc:
-            raise RequestRejected(str(exc)) from exc
+            raise RequestRejected(public_error_text(exc)) from exc
         if not extract_request.sources:
             raise RequestRejected("At least one source is required.")
         try:
@@ -1055,15 +1066,20 @@ class DoclingServeGrpcService(docling_serve_pb2_grpc.DoclingServeServiceServicer
             yield docling_serve_pb2.WatchChunkHybridSourceResponse(response=status)
 
 
+def _log_unhandled(method: str, exc: Exception) -> None:
+    _log.error("Unhandled error in %s\n%s", method, public_traceback(exc))
+
+
 class PublicErrorInterceptor(grpc.aio.ServerInterceptor):
     """Catch unhandled exceptions and sanitize details before they reach clients.
 
     Mirrors the REST layer's use of ``build_public_http_detail``: internal
     exception text is only exposed when ``debug_error_details`` is enabled;
-    otherwise clients get a generic message while the full traceback is logged
-    server-side. Explicit aborts (policy violations, validation errors) pass
-    through untouched. Queue backpressure (REST 503 + Retry-After) maps to
-    RESOURCE_EXHAUSTED so clients can back off without parsing text.
+    otherwise clients get a generic message while the traceback is logged
+    server-side, without the input a validation error rejected. Explicit aborts
+    (policy violations, validation errors) pass through untouched. Queue
+    backpressure (REST 503 + Retry-After) maps to RESOURCE_EXHAUSTED so clients
+    can back off without parsing text.
     """
 
     _FALLBACK = "Internal server error."
@@ -1089,7 +1105,7 @@ class PublicErrorInterceptor(grpc.aio.ServerInterceptor):
                         grpc.StatusCode.RESOURCE_EXHAUSTED, _BACKPRESSURE_MESSAGE
                     )
                 except Exception as exc:
-                    _log.exception("Unhandled error in %s", method)
+                    _log_unhandled(method, exc)
                     await context.abort(
                         grpc.StatusCode.INTERNAL,
                         build_public_http_detail(
@@ -1121,7 +1137,7 @@ class PublicErrorInterceptor(grpc.aio.ServerInterceptor):
                         grpc.StatusCode.RESOURCE_EXHAUSTED, _BACKPRESSURE_MESSAGE
                     )
                 except Exception as exc:
-                    _log.exception("Unhandled error in %s", method)
+                    _log_unhandled(method, exc)
                     await context.abort(
                         grpc.StatusCode.INTERNAL,
                         build_public_http_detail(

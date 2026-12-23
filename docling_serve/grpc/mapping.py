@@ -698,6 +698,13 @@ def _to_api_model_config(proto) -> ApiModelConfig:
     return ApiModelConfig.model_validate(data)
 
 
+def _required_vlm_engine_type(value: int, field: str) -> VlmEngineType:
+    engine = _map_vlm_engine_type(value)
+    if engine is None:
+        raise ValueError(f"{field} is unspecified or unknown ({value})")
+    return engine
+
+
 def _to_vlm_model_spec(proto) -> VlmModelSpec:
     data: dict = {
         "name": proto.name,
@@ -709,22 +716,24 @@ def _to_vlm_model_spec(proto) -> VlmModelSpec:
         data["prompt"] = proto.prompt
     _apply_response_format(data, proto, field_label="VlmModelSpec")
     if proto.supported_engines:
-        engines = [
-            e for e in (_map_vlm_engine_type(v) for v in proto.supported_engines) if e
-        ]
-        if engines:
-            data["supported_engines"] = set(engines)
+        # A dropped tag widens the restriction: no list means every engine.
+        data["supported_engines"] = {
+            _required_vlm_engine_type(value, "VlmModelSpec.supported_engines")
+            for value in proto.supported_engines
+        }
     if proto.engine_overrides:
         data["engine_overrides"] = {
-            eng: _to_engine_model_config(entry.config)
+            _required_vlm_engine_type(
+                entry.engine_type, "VlmModelSpec.engine_overrides.engine_type"
+            ): _to_engine_model_config(entry.config)
             for entry in proto.engine_overrides
-            if (eng := _map_vlm_engine_type(entry.engine_type)) is not None
         }
     if proto.api_overrides:
         data["api_overrides"] = {
-            eng: _to_api_model_config(entry.config)
+            _required_vlm_engine_type(
+                entry.engine_type, "VlmModelSpec.api_overrides.engine_type"
+            ): _to_api_model_config(entry.config)
             for entry in proto.api_overrides
-            if (eng := _map_vlm_engine_type(entry.engine_type)) is not None
         }
     if proto.HasField("trust_remote_code"):
         data["trust_remote_code"] = proto.trust_remote_code
