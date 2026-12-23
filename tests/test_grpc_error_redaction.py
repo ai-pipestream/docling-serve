@@ -13,7 +13,9 @@ import logging
 import weakref
 from collections import ChainMap, UserDict, UserList, deque
 from collections.abc import Sequence
+from email.message import Message
 from types import MappingProxyType
+from urllib.error import HTTPError
 
 import grpc
 import pytest
@@ -618,6 +620,35 @@ class _SecondReadError(Exception):
         return [] if self.reads == 1 else [_validation_error()]
 
 
+class _LaterNotesError(Exception):
+    """Has no ``__notes__`` at first, and a validation error in them later."""
+
+    def __getattr__(self, name):
+        if name != "__notes__" or not vars(self).setdefault("asked", []):
+            vars(self).setdefault("asked", []).append(name)
+            raise AttributeError(name)
+        return [_validation_error()]
+
+
+class _TextPropertyError(SyntaxError):
+    text = property(lambda self: f"value = {SECRET}")
+
+
+class _NotesConstantError(Exception):
+    __notes__ = f"value = {SECRET}"
+
+
+class _EmptyClassDict(type):
+    def __getattribute__(cls, name):
+        if name == "__dict__":
+            return {}
+        return (cls,) if name == "__mro__" else super().__getattribute__(name)
+
+
+class _HiddenPropertyError(Exception, metaclass=_EmptyClassDict):
+    __cause__ = property(lambda self: _validation_error())
+
+
 class _ConstantCauseError(Exception):
     __cause__ = None
 
@@ -902,6 +933,10 @@ def test_endless_keys_of_a_mapping_proxy_stop_at_the_limit():
         pytest.param(_TracebackRaisesError("failed"), id="traceback_raises"),
         pytest.param(_SuppressRaisesError("failed"), id="suppress_raises"),
         pytest.param(_SecondReadError("failed"), id="second_read"),
+        pytest.param(_LaterNotesError("failed"), id="getattr_second_read"),
+        pytest.param(_TextPropertyError("failed"), id="syntax_error_text"),
+        pytest.param(_NotesConstantError("failed"), id="notes_constant"),
+        pytest.param(_HiddenPropertyError("failed"), id="hidden_by_metaclass"),
     ],
 )
 def test_validation_error_from_a_property_is_withheld(error):
@@ -930,7 +965,14 @@ def _error_classes():
 def test_no_imported_error_class_is_withheld_for_its_attributes():
     classes = _error_classes()
     assert len(classes) > 200
-    assert [cls for cls in classes if _replaces_what_is_printed(cls)] == []
+    withheld = {
+        f"{cls.__module__}.{cls.__qualname__}"
+        for cls in classes
+        if _replaces_what_is_printed(cls)
+    }
+    # A deprecated class of jsonschema that has ``__getattr__``. Whether it is
+    # imported depends on the other tests.
+    assert withheld <= {"jsonschema.exceptions._WrappedReferencingError"}
 
 
 @pytest.mark.parametrize("cls", [_NoAttributesError, _ConstantCauseError])
@@ -938,12 +980,19 @@ def test_harmless_attribute_of_a_class_keeps_the_text(cls):
     assert public_error_text(cls("disk full")) == "disk full"
 
 
-def test_error_whose_notes_cannot_be_read_keeps_its_text():
+def test_http_error_of_the_standard_library_keeps_its_text():
+    error = HTTPError("http://example.test/", 404, "Not Found", Message(), None)
+    assert public_error_text(error) == "HTTP Error 404: Not Found"
+
+
+def test_error_whose_notes_cannot_be_read_is_withheld():
+    """It can raise this once and give a note when it is printed."""
+
     class _NotesFail(Exception):
         def __getattr__(self, name):
             raise KeyError(name)
 
-    assert public_error_text(_NotesFail("disk full")) == "disk full"
+    assert public_error_text(_NotesFail("disk full")) == WITHHELD
 
 
 def test_error_class_is_not_kept_after_the_check():

@@ -5,6 +5,7 @@ import traceback
 from collections import ChainMap, UserDict, UserList, deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain, islice
+from tempfile import _TemporaryFileWrapper
 from types import MappingProxyType, MemberDescriptorType
 from urllib.parse import quote
 
@@ -25,10 +26,13 @@ _MAX_GROUP_DEPTH = 10
 # Cap object-graph inspection so huge or self-generating wrappers fail closed quickly.
 _MAX_WALK_OBJECTS = 50_000
 _VALIDATION_ERRORS = (ValidationError, ValidationException)
-# The interpreter reads these from an error to print it.
+# The interpreter reads these from an error to print it: from any error, and
+# from an error of one of these classes.
 _PRINTED_FROM = frozenset(
     {
         "__getattribute__",
+        "__getattr__",
+        "__class__",
         "__cause__",
         "__context__",
         "__suppress_context__",
@@ -36,8 +40,32 @@ _PRINTED_FROM = frozenset(
         "__notes__",
     }
 )
+_PRINTED_FROM_CLASS: tuple[tuple[type[BaseException], frozenset[str]], ...] = (
+    (BaseExceptionGroup, frozenset({"exceptions"})),
+    (
+        SyntaxError,
+        frozenset(
+            {
+                "msg",
+                "filename",
+                "lineno",
+                "end_lineno",
+                "text",
+                "offset",
+                "end_offset",
+                "_metadata",
+            }
+        ),
+    ),
+    (ImportError, frozenset({"name_from"})),
+    (NameError, frozenset({"name"})),
+    (AttributeError, frozenset({"name", "obj"})),
+)
 _LEAF_TYPES = frozenset({str, int, float, bool, bytes, type(None)})
 
+# A metaclass can replace both of these.
+_CLASS_DICT = vars(type)["__dict__"].__get__
+_CLASS_MRO = vars(type)["__mro__"].__get__
 _EXC_ARGS = vars(BaseException)["args"].__get__
 _EXC_CAUSE = vars(BaseException)["__cause__"].__get__
 _EXC_CONTEXT = vars(BaseException)["__context__"].__get__
@@ -146,7 +174,7 @@ def _fields_of(cls: type) -> tuple[Callable[[object], object], ...]:
     """
     return tuple(
         field.__get__
-        for field in vars(cls).values()
+        for field in _CLASS_DICT(cls).values()
         if isinstance(field, MemberDescriptorType)
         and not (cls is AttributeError and field.__name__ == "obj")
     )
@@ -171,27 +199,27 @@ def _replaces_what_is_printed(cls: type[BaseException]) -> bool:
     """Tell whether ``cls`` defines an attribute that the interpreter prints from.
 
     Such a class can return or raise anything when its error is printed, and
-    something else when it is checked. A constant, such as
-    ``__cause__ = None``, is safe.
+    something else when it is checked. ``None``, ``True`` and ``False`` are
+    safe, such as ``__cause__ = None``.
     """
-    names = _PRINTED_FROM
-    if issubclass(cls, BaseExceptionGroup):
-        names = names | {"exceptions"}
-    return any(
-        type(vars(base)[name]) not in _LEAF_TYPES
-        for base in cls.__mro__
-        if base not in _BUILTIN_FIELDS
-        for name in names & vars(base).keys()
+    names = _PRINTED_FROM.union(
+        *(more for base, more in _PRINTED_FROM_CLASS if issubclass(cls, base))
     )
+    for base in _CLASS_MRO(cls):
+        # ``urllib.error.HTTPError`` is one of these: it passes on what the
+        # response body has, and that has no notes.
+        if base in _BUILTIN_FIELDS or base is _TemporaryFileWrapper:
+            continue
+        attributes = _CLASS_DICT(base)
+        for name in names & attributes.keys():
+            if attributes[name] is not None and type(attributes[name]) is not bool:
+                return True
+    return False
 
 
 def _held_by_exception(value: BaseException) -> Iterable[object]:
     attributes = _EXC_DICT(value)
-    notes: object
-    try:
-        notes = getattr(value, "__notes__", None)
-    except Exception as error:
-        notes = error  # From ``__getattr__``. The interpreter prints it.
+    notes: object = getattr(value, "__notes__", None)
     held: list[object] = [
         _EXC_ARGS(value) or None,
         _EXC_CAUSE(value),
@@ -200,7 +228,7 @@ def _held_by_exception(value: BaseException) -> Iterable[object]:
         attributes if dict.__len__(attributes) else None,
         notes,
     ]
-    for base in type(value).__mro__:
+    for base in _CLASS_MRO(type(value)):
         fields = _BUILTIN_FIELDS.get(base)
         for read in _fields_of(base) if fields is None else fields:
             try:
