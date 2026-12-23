@@ -634,6 +634,11 @@ class _TextPropertyError(SyntaxError):
     text = property(lambda self: f"value = {SECRET}")
 
 
+class _SaysItIsAGroupError(Exception):
+    __class__ = property(lambda self: ExceptionGroup)
+    exceptions = property(lambda self: (_validation_error(),))
+
+
 class _NotesConstantError(Exception):
     __notes__ = f"value = {SECRET}"
 
@@ -935,6 +940,7 @@ def test_endless_keys_of_a_mapping_proxy_stop_at_the_limit():
         pytest.param(_SecondReadError("failed"), id="second_read"),
         pytest.param(_LaterNotesError("failed"), id="getattr_second_read"),
         pytest.param(_TextPropertyError("failed"), id="syntax_error_text"),
+        pytest.param(_SaysItIsAGroupError("failed"), id="other_class"),
         pytest.param(_NotesConstantError("failed"), id="notes_constant"),
         pytest.param(_HiddenPropertyError("failed"), id="hidden_by_metaclass"),
     ],

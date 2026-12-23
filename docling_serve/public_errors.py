@@ -367,7 +367,10 @@ def _format_chain(
             f"{type(current).__name__}: {text}",
             *notes,
         ]
-        if isinstance(current, BaseExceptionGroup):
+        # An error can claim another class with ``__class__``.
+        if isinstance(current, BaseExceptionGroup) and issubclass(
+            type(current), BaseExceptionGroup
+        ):
             for index, member in enumerate(_members(current), start=1):
                 text = (
                     _format_chain(member, seen, withhold, depth + 1)
