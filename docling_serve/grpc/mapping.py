@@ -262,6 +262,38 @@ def _enum_name(enum_cls, value: int) -> Optional[str]:
         return None
 
 
+def _known_tag(mapper, enum_cls, value: int, field: str):
+    """Map a non-zero request tag, or raise. A tag never becomes a default.
+
+    A number the proto does not name is unknown. A tag the proto names but
+    the installed docling does not have is unsupported. Both are errors.
+    """
+    mapped = mapper(value)
+    if mapped is not None:
+        return mapped
+    name = _enum_name(enum_cls, value)
+    if name is None:
+        raise ValueError(f"{field} tag {value} is unknown")
+    raise ValueError(f"{field} {name} is not supported by the installed docling engine")
+
+
+def _optional_tag(mapper, enum_cls, value: int, field: str):
+    """Map an optional enum. UNSPECIFIED (0) is None, so the default stays."""
+    if value == 0:
+        return None
+    return _known_tag(mapper, enum_cls, value, field)
+
+
+def _repeated_tags(mapper, enum_cls, values, field: str) -> list:
+    """Map a repeated enum. UNSPECIFIED and unknown entries are errors."""
+    mapped = []
+    for value in values:
+        if value == 0:
+            raise ValueError(f"{field} contains UNSPECIFIED")
+        mapped.append(_known_tag(mapper, enum_cls, value, field))
+    return mapped
+
+
 def _map_input_format(value: int) -> Optional[InputFormat]:
     name = _enum_name(docling_serve_types_pb2.InputFormat, value)
     if not name:
@@ -872,7 +904,12 @@ def to_pdf_backend_options(
 
     effective_backend = pdf_backend
     if effective_backend is None and proto_options.HasField("pdf_backend"):
-        effective_backend = _map_pdf_backend(proto_options.pdf_backend)
+        effective_backend = _optional_tag(
+            _map_pdf_backend,
+            docling_serve_types_pb2.PdfBackend,
+            proto_options.pdf_backend,
+            "pdf_backend",
+        )
 
     if effective_backend == PdfBackend.PYPDFIUM2:
         for field in _DOCLING_PARSE_ONLY_PDF_BACKEND_FIELDS:
@@ -1053,11 +1090,21 @@ def _to_vlm_model_local(proto) -> VlmModelLocal:
         data["scale"] = proto.scale
     _apply_response_format(data, proto, field_label="VlmModelLocal")
     if proto.HasField("inference_framework"):
-        val = _map_inference_framework(proto.inference_framework)
+        val = _optional_tag(
+            _map_inference_framework,
+            docling_serve_types_pb2.InferenceFramework,
+            proto.inference_framework,
+            "vlm_pipeline_model_local.inference_framework",
+        )
         if val is not None:
             data["inference_framework"] = val
     if proto.HasField("transformers_model_type"):
-        val = _map_transformers_model_type(proto.transformers_model_type)
+        val = _optional_tag(
+            _map_transformers_model_type,
+            docling_serve_types_pb2.TransformersModelType,
+            proto.transformers_model_type,
+            "vlm_pipeline_model_local.transformers_model_type",
+        )
         if val is not None:
             data["transformers_model_type"] = val
     if proto.extra_generation_config:
@@ -1318,12 +1365,14 @@ def requested_output_formats(
 ) -> set[OutputFormat]:
     if not proto_options or not proto_options.to_formats:
         return set()
-    values = [
-        v
-        for v in (_map_output_format(v) for v in proto_options.to_formats)
-        if v is not None
-    ]
-    return set(values) if values else set()
+    return set(
+        _repeated_tags(
+            _map_output_format,
+            docling_serve_types_pb2.OutputFormat,
+            proto_options.to_formats,
+            "to_formats",
+        )
+    )
 
 
 def caption_placement_from_options(
@@ -1353,25 +1402,28 @@ def to_convert_options(  # noqa: C901
         return ConvertDocumentsRequestOptions()
 
     if proto_options.from_formats:
-        values = [
-            v
-            for v in (_map_input_format(v) for v in proto_options.from_formats)
-            if v is not None
-        ]
-        if values:
-            data["from_formats"] = values
+        data["from_formats"] = _repeated_tags(
+            _map_input_format,
+            docling_serve_types_pb2.InputFormat,
+            proto_options.from_formats,
+            "from_formats",
+        )
 
     if proto_options.to_formats:
-        values = [
-            v
-            for v in (_map_output_format(v) for v in proto_options.to_formats)
-            if v is not None
-        ]
-        if values:
-            data["to_formats"] = values
+        data["to_formats"] = _repeated_tags(
+            _map_output_format,
+            docling_serve_types_pb2.OutputFormat,
+            proto_options.to_formats,
+            "to_formats",
+        )
 
     if proto_options.HasField("image_export_mode"):
-        val = _map_image_ref_mode(proto_options.image_export_mode)
+        val = _optional_tag(
+            _map_image_ref_mode,
+            docling_serve_types_pb2.ImageRefMode,
+            proto_options.image_export_mode,
+            "image_export_mode",
+        )
         if val is not None:
             data["image_export_mode"] = val
 
@@ -1382,7 +1434,12 @@ def to_convert_options(  # noqa: C901
         data["force_ocr"] = proto_options.force_ocr
 
     if proto_options.HasField("pdf_backend"):
-        val = _map_pdf_backend(proto_options.pdf_backend)
+        val = _optional_tag(
+            _map_pdf_backend,
+            docling_serve_types_pb2.PdfBackend,
+            proto_options.pdf_backend,
+            "pdf_backend",
+        )
         if val is not None:
             data["pdf_backend"] = val
 
@@ -1393,7 +1450,12 @@ def to_convert_options(  # noqa: C901
         )
 
     if proto_options.HasField("table_mode"):
-        val = _map_table_mode(proto_options.table_mode)
+        val = _optional_tag(
+            _map_table_mode,
+            docling_serve_types_pb2.TableFormerMode,
+            proto_options.table_mode,
+            "table_mode",
+        )
         if val is not None:
             data["table_mode"] = val
 
@@ -1510,7 +1572,12 @@ def to_convert_options(  # noqa: C901
         data["picture_description_api"] = PictureDescriptionApi.model_validate(api_data)
 
     if proto_options.HasField("vlm_pipeline_model"):
-        val = _map_vlm_model_type(proto_options.vlm_pipeline_model)
+        val = _optional_tag(
+            _map_vlm_model_type,
+            docling_serve_types_pb2.VlmModelType,
+            proto_options.vlm_pipeline_model,
+            "vlm_pipeline_model",
+        )
         if val is not None:
             data["vlm_pipeline_model"] = val
 
@@ -1584,7 +1651,12 @@ def to_convert_options(  # noqa: C901
 
     ocr_engine = None
     if proto_options.HasField("ocr_engine"):
-        ocr_engine = _map_ocr_engine(proto_options.ocr_engine)
+        ocr_engine = _optional_tag(
+            _map_ocr_engine,
+            docling_serve_types_pb2.OcrEngine,
+            proto_options.ocr_engine,
+            "ocr_engine",
+        )
     ocr_preset = _preset_from_proto(proto_options, "ocr_preset")
     ocr_custom = (
         _scalar_map_to_dict(proto_options.ocr_custom_config)

@@ -116,11 +116,14 @@ def _closed_literal(
             raise ValueError(f"{label}_raw is empty")
         return raw
     field = message.DESCRIPTOR.fields_by_name[enum_field]
-    name = _enum_value_name(field, getattr(message, enum_field))
+    tag = getattr(message, enum_field)
+    name = _enum_value_name(field, tag)
     if name is None:
         if raw:
             return raw
-        raise ValueError(f"{label} is unspecified")
+        if tag == 0:
+            raise ValueError(f"{label} is unspecified")
+        raise ValueError(f"{label} tag {tag} is unknown and {raw_field} is absent")
     value = _ENUM_FROM_NAME[enum_field].get(name)
     if value is None:
         raise ValueError(f"{label} is not a known value")
