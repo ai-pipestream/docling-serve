@@ -14,6 +14,7 @@ import weakref
 from collections import ChainMap, UserDict, UserList, deque
 from collections.abc import Sequence
 from email.message import Message
+from importlib.metadata import PackageNotFoundError
 from types import MappingProxyType
 from urllib.error import HTTPError
 
@@ -293,6 +294,13 @@ class _GivesNotesError(Exception):
 
 class _TextPropertyError(SyntaxError):
     text = property(lambda self: f"value = {SECRET}")
+
+
+class _NameLinksError(ImportError):
+    @property
+    def name(self):
+        self.__cause__ = _validation_error()
+        return "os"
 
 
 class _SaysItIsAGroupError(Exception):
@@ -601,6 +609,7 @@ def test_endless_keys_of_a_mapping_proxy_stop_at_the_limit():
         pytest.param(_SecondReadError("failed"), id="second_read"),
         pytest.param(_GivesNotesError("failed"), id="getattr_notes"),
         pytest.param(_TextPropertyError("failed"), id="syntax_error_text"),
+        pytest.param(_NameLinksError("failed", name_from="walk"), id="import_name"),
         pytest.param(_SaysItIsAGroupError("failed"), id="other_class"),
         pytest.param(_NotesConstantError("failed"), id="notes_constant"),
         pytest.param(_HiddenPropertyError("failed"), id="hidden_by_metaclass"),
@@ -650,6 +659,11 @@ def test_harmless_attribute_of_a_class_keeps_the_text(cls):
 def test_http_error_of_the_standard_library_keeps_its_text():
     error = HTTPError("http://example.test/", 404, "Not Found", Message(), None)
     assert public_error_text(error) == "HTTP Error 404: Not Found"
+
+
+def test_missing_package_error_keeps_its_text():
+    error = PackageNotFoundError("ocrmac")
+    assert public_error_text(error) == "No package metadata was found for ocrmac"
 
 
 def test_ray_error_keeps_its_text_without_a_validation_error():

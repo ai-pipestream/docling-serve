@@ -4,6 +4,7 @@ import logging
 import traceback
 from collections import ChainMap, UserDict, UserList, deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from importlib.metadata import PackageNotFoundError
 from itertools import chain, islice
 from types import MappingProxyType, MemberDescriptorType
 from urllib.parse import quote
@@ -55,7 +56,7 @@ _PRINTED_FROM_CLASS: tuple[tuple[type[BaseException], frozenset[str]], ...] = (
             }
         ),
     ),
-    (ImportError, frozenset({"name_from"})),
+    (ImportError, frozenset({"name", "name_from"})),
     (NameError, frozenset({"name"})),
     (AttributeError, frozenset({"name", "obj"})),
 )
@@ -208,7 +209,8 @@ def _replaces_what_is_printed(cls: type[BaseException]) -> bool:
         *(more for base, more in _PRINTED_FROM_CLASS if issubclass(cls, base))
     )
     for base in _CLASS_MRO(cls):
-        if base in _BUILTIN_FIELDS:
+        # The name of a ``PackageNotFoundError`` is its argument.
+        if base in _BUILTIN_FIELDS or base is PackageNotFoundError:
             continue
         attributes = _CLASS_DICT(base)
         for name in names & attributes.keys():
