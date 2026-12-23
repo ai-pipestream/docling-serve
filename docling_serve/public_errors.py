@@ -25,6 +25,17 @@ _MAX_GROUP_DEPTH = 10
 # Cap object-graph inspection so huge or self-generating wrappers fail closed quickly.
 _MAX_WALK_OBJECTS = 50_000
 _VALIDATION_ERRORS = (ValidationError, ValidationException)
+# The interpreter reads these from an error to print it.
+_PRINTED_FROM = frozenset(
+    {
+        "__getattribute__",
+        "__cause__",
+        "__context__",
+        "__suppress_context__",
+        "__traceback__",
+        "__notes__",
+    }
+)
 _LEAF_TYPES = frozenset({str, int, float, bool, bytes, type(None)})
 
 _EXC_ARGS = vars(BaseException)["args"].__get__
@@ -92,7 +103,8 @@ def has_validation_error(exc: BaseException) -> bool:
     A context is included when ``raise ... from None`` hides it: the text of
     the new error can still quote it. The arguments, attributes and notes are
     included, also inside standard containers: an error can print them. An error
-    that cannot be read or exceeds the walk budget counts as holding one.
+    that cannot be read, that exceeds the walk budget, or whose class replaces
+    what is printed counts as holding one.
     """
     seen: dict[int, object] = {}  # Keeps each object, so that no id is used again.
     pending: list[object] = [exc]
@@ -105,6 +117,10 @@ def has_validation_error(exc: BaseException) -> bool:
             if type(current) in leaf_types:
                 continue
             if isinstance(current, validation_errors):
+                return True
+            if isinstance(current, BaseException) and _replaces_what_is_printed(
+                type(current)
+            ):
                 return True
             obj_id = id(current)
             if obj_id not in seen:
@@ -151,22 +167,31 @@ _BUILTIN_FIELDS: dict[type, tuple[Callable[[object], object], ...]] = {
 }
 
 
-def _as_printed(exc: BaseException, name: str) -> object:
-    """Read an attribute as the interpreter does to print ``exc``.
+def _replaces_what_is_printed(cls: type[BaseException]) -> bool:
+    """Tell whether ``cls`` defines an attribute that the interpreter prints from.
 
-    A class can define it, also as a property. The interpreter prints an error
-    that the property raises, so that error is returned.
+    Such a class can return or raise anything when its error is printed, and
+    something else when it is checked. A constant, such as
+    ``__cause__ = None``, is safe.
     """
-    try:
-        return getattr(exc, name, None)
-    except Exception as error:
-        return error
+    names = _PRINTED_FROM
+    if issubclass(cls, BaseExceptionGroup):
+        names = names | {"exceptions"}
+    return any(
+        type(vars(base)[name]) not in _LEAF_TYPES
+        for base in cls.__mro__
+        if base not in _BUILTIN_FIELDS
+        for name in names & vars(base).keys()
+    )
 
 
 def _held_by_exception(value: BaseException) -> Iterable[object]:
-    cls = type(value)
     attributes = _EXC_DICT(value)
-    notes = _as_printed(value, "__notes__")
+    notes: object
+    try:
+        notes = getattr(value, "__notes__", None)
+    except Exception as error:
+        notes = error  # From ``__getattr__``. The interpreter prints it.
     held: list[object] = [
         _EXC_ARGS(value) or None,
         _EXC_CAUSE(value),
@@ -175,16 +200,7 @@ def _held_by_exception(value: BaseException) -> Iterable[object]:
         attributes if dict.__len__(attributes) else None,
         notes,
     ]
-    if cls.__cause__ is not BaseException.__cause__:
-        held.append(_as_printed(value, "__cause__"))
-    if cls.__context__ is not BaseException.__context__:
-        held.append(_as_printed(value, "__context__"))
-    if (
-        isinstance(value, BaseExceptionGroup)
-        and type(value).exceptions is not BaseExceptionGroup.exceptions
-    ):
-        held.append(_as_printed(value, "exceptions"))
-    for base in cls.__mro__:
+    for base in type(value).__mro__:
         fields = _BUILTIN_FIELDS.get(base)
         for read in _fields_of(base) if fields is None else fields:
             try:

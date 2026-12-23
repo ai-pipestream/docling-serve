@@ -42,6 +42,7 @@ from docling_serve.grpc.streaming import DoclingStreamingGrpcService
 from docling_serve.logging_config import ColoredLogFormatter, JSONLogFormatter
 from docling_serve.policy import build_service_policy, validate_extract_request
 from docling_serve.public_errors import (
+    _replaces_what_is_printed,
     build_public_http_detail,
     has_validation_error,
     log_public_error,
@@ -574,6 +575,53 @@ class _MembersPropertyError(ExceptionGroup):
     exceptions = property(lambda self: (_validation_error(),))
 
 
+class _GetattributeError(ExceptionGroup):
+    """Gives a validation error for one name, without a property."""
+
+    def __new__(cls, name):
+        return super().__new__(cls, "failed", [KeyError()])
+
+    def __init__(self, name):
+        self.name = name
+
+    def __getattribute__(self, name):
+        if name == object.__getattribute__(self, "name"):
+            error = _validation_error()
+            return (error,) if name == "exceptions" else error
+        return super().__getattribute__(name)
+
+
+def _raise_attribute_error(self):
+    raise AttributeError(_validation_error())
+
+
+class _CauseRaisesAttributeError(Exception):
+    __cause__ = property(_raise_attribute_error)
+
+
+class _TracebackRaisesError(Exception):
+    __traceback__ = property(_raise_validation_error)
+
+
+class _SuppressRaisesError(Exception):
+    __suppress_context__ = property(_raise_validation_error)
+
+
+class _SecondReadError(Exception):
+    """Has no notes at first, and a validation error in them later."""
+
+    reads = 0
+
+    @property
+    def __notes__(self):
+        self.reads += 1
+        return [] if self.reads == 1 else [_validation_error()]
+
+
+class _ConstantCauseError(Exception):
+    __cause__ = None
+
+
 class _HiddenAttributesError(_DetailError):
     __dict__ = property(lambda self: {})
 
@@ -749,15 +797,16 @@ def test_argument_that_cannot_be_read_is_withheld(caplog):
     assert _log_text(caplog).count("failed\nTraceback") == 2
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        pytest.param(RuntimeError(_RaisingList(["queue is down"])), id="list"),
-        pytest.param(_BadCause("queue is down"), id="cause"),
-    ],
-)
-def test_override_that_raises_does_not_hide_the_text(error):
-    """The interpreter prints these too: it does not call the override."""
+def test_error_with_its_own_cause_attribute_is_withheld():
+    """Whatever the attribute does: it can do something else when printed."""
+    error = _BadCause("queue is down")
+    assert public_error_text(error) == WITHHELD
+    assert "queue is down" not in public_traceback(error)
+
+
+def test_list_that_raises_does_not_hide_the_text():
+    """The interpreter prints it too: it does not call the override."""
+    error = RuntimeError(_RaisingList(["queue is down"]))
     assert "queue is down" in public_error_text(error)
     assert "queue is down" in public_traceback(error)
 
@@ -846,6 +895,13 @@ def test_endless_keys_of_a_mapping_proxy_stop_at_the_limit():
         pytest.param(_CausePropertyError("failed"), id="cause"),
         pytest.param(_ContextPropertyError("failed"), id="context"),
         pytest.param(_MembersPropertyError("failed", [KeyError()]), id="members"),
+        pytest.param(_GetattributeError("__cause__"), id="getattribute_cause"),
+        pytest.param(_GetattributeError("__context__"), id="getattribute_context"),
+        pytest.param(_GetattributeError("exceptions"), id="getattribute_members"),
+        pytest.param(_CauseRaisesAttributeError("failed"), id="attribute_error"),
+        pytest.param(_TracebackRaisesError("failed"), id="traceback_raises"),
+        pytest.param(_SuppressRaisesError("failed"), id="suppress_raises"),
+        pytest.param(_SecondReadError("failed"), id="second_read"),
     ],
 )
 def test_validation_error_from_a_property_is_withheld(error):
@@ -860,8 +916,26 @@ def test_validation_error_from_a_property_is_withheld(error):
         assert SECRET not in formatter.format(record)
 
 
-def test_error_without_attributes_keeps_its_text():
-    assert public_error_text(_NoAttributesError("disk full")) == "disk full"
+def _error_classes():
+    found = set()
+    pending = [BaseException]
+    while pending:
+        cls = pending.pop()
+        if cls not in found and cls.__module__ != __name__:
+            found.add(cls)
+            pending += type.__subclasses__(cls)
+    return found
+
+
+def test_no_imported_error_class_is_withheld_for_its_attributes():
+    classes = _error_classes()
+    assert len(classes) > 200
+    assert [cls for cls in classes if _replaces_what_is_printed(cls)] == []
+
+
+@pytest.mark.parametrize("cls", [_NoAttributesError, _ConstantCauseError])
+def test_harmless_attribute_of_a_class_keeps_the_text(cls):
+    assert public_error_text(cls("disk full")) == "disk full"
 
 
 def test_error_whose_notes_cannot_be_read_keeps_its_text():
